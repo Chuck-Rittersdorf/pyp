@@ -2742,6 +2742,10 @@ kbd {
 
     /* Compact Bottom Dock (Timeline + Audio Row + Part Mixer) */
     .bottom-dock {
+        padding-bottom: env(safe-area-inset-bottom, 0px);
+    }
+
+    body.ddg-mobile-browser .bottom-dock {
         padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px));
     }
 

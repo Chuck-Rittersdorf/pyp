@@ -8994,8 +8994,10 @@
             });
         }
 
-        // Keep --app-height synced with the actual visible viewport (visualViewport) so Android/iOS browsers
-        // with a bottom URL/navigation bar (such as DuckDuckGo, Firefox, Samsung Internet) never cover the bottom Part Mixer dock
+        // Keep --app-height synced with the actual visible viewport (visualViewport)
+        if (/DuckDuckGo/i.test(navigator.userAgent || '')) {
+            document.body.classList.add('ddg-mobile-browser');
+        }
         const syncVisualViewportHeight = () => {
             const candidates = [
                 window.innerHeight,
