@@ -3443,6 +3443,16 @@
 
     function getActiveScoreStorageKey() {
         if (!state.scoreLoaded) return null;
+        const folderFile = (dom.scoresFolderSelect?.value || '').trim().toLowerCase().replace(/\\/g, '/');
+        const identifier = folderFile || String(state.scoreTitle || 'untitled')
+            .trim()
+            .toLowerCase()
+            .replace(/\s+/g, '_');
+        return `${SAVED_SECTIONS_STORAGE_PREFIX}${identifier}`;
+    }
+
+    function getLegacyScoreStorageKey() {
+        if (!state.scoreLoaded) return null;
         const normTitle = String(state.scoreTitle || 'untitled')
             .trim()
             .toLowerCase()
@@ -3450,6 +3460,51 @@
         const numBars = state.barData.length || 0;
         const numParts = Object.keys(state.parts).length || 0;
         return `${SAVED_SECTIONS_STORAGE_PREFIX}${normTitle}::${numBars}b_${numParts}p`;
+    }
+
+    /**
+     * Validates and re-anchors a saved section against the currently loaded score's live barData & cursorSteps.
+     * Prevents any errors if a preloaded or uploaded score was edited (lyrics added, notes adjusted, parts added, or bars changed).
+     */
+    function sanitizeSavedSectionForLiveScore(item) {
+        if (!item || typeof item.startBar !== 'number' || typeof item.endBar !== 'number') return null;
+        const maxBars = state.barData.length;
+        if (maxBars <= 0) return null;
+
+        const startBar = Math.max(1, Math.min(maxBars, Math.round(item.startBar)));
+        const endBar = Math.max(startBar, Math.min(maxBars, Math.round(item.endBar)));
+        const sBarObj = state.barData[startBar - 1];
+        const eBarObj = state.barData[endBar - 1];
+        if (!sBarObj || !eBarObj) return null;
+
+        const barStartTicks = sBarObj.startTicks;
+        const barEndTicks = eBarObj.endTicks;
+        const isNotePrecise = Boolean(item.isNotePrecise);
+
+        let startTicks = barStartTicks;
+        let endTicks = barEndTicks;
+
+        if (isNotePrecise && typeof item.startTicks === 'number' && typeof item.endTicks === 'number') {
+            // Clamp note-precise ticks safely inside [barStartTicks, barEndTicks] and snap startTicks to nearest live cursor step
+            const rawStart = Math.max(barStartTicks, Math.min(barEndTicks - 12, item.startTicks));
+            const snappedStepIdx = getStepIndexAtTicks(rawStart);
+            const snappedStep = state.cursorSteps[snappedStepIdx];
+            startTicks = (snappedStep && snappedStep.ticks >= barStartTicks && snappedStep.ticks < barEndTicks)
+                ? snappedStep.ticks
+                : rawStart;
+            endTicks = Math.max(startTicks + 12, Math.min(barEndTicks, item.endTicks));
+        }
+
+        const baseLabel = startBar === endBar ? `Bar ${startBar}` : `Bars ${startBar}–${endBar}`;
+        return {
+            id: item.id || `sec_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            startBar,
+            endBar,
+            startTicks,
+            endTicks,
+            isNotePrecise,
+            label: isNotePrecise ? `${baseLabel} (Notes)` : baseLabel,
+        };
     }
 
     function loadSavedSectionsForCurrentScore() {
@@ -3460,19 +3515,24 @@
             return;
         }
         try {
-            const raw = window.localStorage.getItem(key);
+            let raw = window.localStorage.getItem(key);
+            const legacyKey = getLegacyScoreStorageKey();
+            if (!raw && legacyKey && legacyKey !== key) {
+                raw = window.localStorage.getItem(legacyKey);
+            }
             if (raw) {
                 const parsed = JSON.parse(raw);
                 if (Array.isArray(parsed)) {
-                    state.savedSections = parsed.filter(
-                        (item) => item && typeof item.startBar === 'number' && typeof item.endBar === 'number'
-                    );
+                    state.savedSections = parsed
+                        .map((item) => sanitizeSavedSectionForLiveScore(item))
+                        .filter(Boolean);
                 }
             }
         } catch (err) {
             console.warn('[PYP] Could not load saved sections from localStorage:', err);
         }
         applyPendingUrlMarksIfMatchingScore();
+        persistSavedSectionsForCurrentScore();
         renderSavedSectionsUI();
     }
 
@@ -3812,7 +3872,16 @@
         if (!state.pendingUrlMarks || !state.scoreLoaded || !state.barData.length) return;
         const pending = state.pendingUrlMarks;
 
-        // If pending link specified a title or score file, verify it matches (or apply if only one was requested)
+        // If the share link was created for a specific user-uploaded score title, verify it matches the file they opened
+        if (pending.title && !pending.scoreFile) {
+            const normPending = pending.title.trim().toLowerCase();
+            const normLoaded = (state.scoreTitle || '').trim().toLowerCase();
+            if (normPending && normLoaded && normPending !== normLoaded && !normLoaded.includes(normPending) && !normPending.includes(normLoaded)) {
+                toast(`Note: Shared sections are for "${pending.title}". Open that file to apply them.`, 'info', 4500);
+                return;
+            }
+        }
+
         if (pending.partName) {
             const matchPart = Object.values(state.parts).find(
                 (p) => p.name.toLowerCase() === pending.partName.toLowerCase()
@@ -3825,34 +3894,25 @@
         if (Array.isArray(pending.marks) && pending.marks.length > 0) {
             let added = 0;
             for (const m of pending.marks) {
-                const startBar = Math.max(1, Math.min(state.barData.length, m.startBar));
-                const endBar = Math.max(startBar, Math.min(state.barData.length, m.endBar));
-                const sBarObj = state.barData[startBar - 1];
-                const eBarObj = state.barData[endBar - 1];
-                const startTicks = typeof m.startTicks === 'number' ? m.startTicks : (sBarObj ? sBarObj.startTicks : 0);
-                const endTicks = typeof m.endTicks === 'number' ? m.endTicks : (eBarObj ? eBarObj.endTicks : state.totalMusicalTicks);
-                const isNotePrecise = Boolean(m.isNotePrecise);
+                const sanitized = sanitizeSavedSectionForLiveScore(m);
+                if (!sanitized) continue;
 
                 const exists = state.savedSections.some(
-                    (s) => s.startBar === startBar && s.endBar === endBar && s.startTicks === startTicks && s.endTicks === endTicks
+                    (s) =>
+                        s.startBar === sanitized.startBar &&
+                        s.endBar === sanitized.endBar &&
+                        Math.abs(s.startTicks - sanitized.startTicks) <= 6 &&
+                        Math.abs(s.endTicks - sanitized.endTicks) <= 6
                 );
                 if (!exists) {
-                    const baseLabel = startBar === endBar ? `Bar ${startBar}` : `Bars ${startBar}–${endBar}`;
-                    state.savedSections.push({
-                        id: `sec_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-                        startBar,
-                        endBar,
-                        startTicks,
-                        endTicks,
-                        isNotePrecise,
-                        label: isNotePrecise ? `${baseLabel} (Notes)` : baseLabel,
-                    });
+                    state.savedSections.push(sanitized);
                     added++;
                 }
             }
             if (added > 0) {
                 state.savedSections.sort((a, b) => (a.startTicks - b.startTicks) || (a.endTicks - b.endTicks));
                 persistSavedSectionsForCurrentScore();
+                toast(`Restored ${added} shared section${added === 1 ? '' : 's'} from link`, 'success', 3200);
             }
         }
         state.pendingUrlMarks = null;
@@ -3894,6 +3954,11 @@
             if (scoreFile) {
                 if (dom.scoresFolderSelect) dom.scoresFolderSelect.value = scoreFile;
                 loadScoreFromScoresFolder(scoreFile);
+            } else if (title && (marks.length > 0 || partName)) {
+                // User opened a Share Link for a custom uploaded file (.mid / .xml / .mxl)
+                window.setTimeout(() => {
+                    toast(`Shared sections ready for "${title}" — please open "${title}" from your device to load them.`, 'info', 6500);
+                }, 350);
             }
         } catch (err) {
             console.warn('[PYP] Failed to parse URL hash parameters:', err);
