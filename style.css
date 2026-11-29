@@ -549,24 +549,23 @@ select {
     display: inline-flex;
     align-items: center;
     border-radius: var(--radius-pill);
-    border: 1px solid #F59E0B;
-    background: #FFFFFF;
+    border: 1.5px solid var(--sec-border, #F59E0B);
+    background: var(--sec-chip-bg, #FFFFFF);
     overflow: hidden;
     flex-shrink: 0;
-    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
-    transition: border-color 0.14s ease, background-color 0.14s ease;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+    transition: border-color 0.14s ease, background-color 0.14s ease, transform 0.1s ease;
 }
 
 .saved-section-chip.active {
-    background: #FEF3C7;
-    border-color: #D97706;
-    box-shadow: 0 0 0 1px rgba(217, 119, 6, 0.25);
+    box-shadow: 0 0 0 2px var(--sec-border, #D97706);
+    transform: translateY(-0.5px);
 }
 
 .saved-section-jump-btn {
     border: none;
     background: transparent;
-    color: #78350F;
+    color: var(--sec-text, #78350F);
     font-family: var(--font-sans);
     font-size: 11.5px;
     font-weight: 700;
@@ -576,15 +575,14 @@ select {
 }
 
 .saved-section-jump-btn:hover {
-    background: #FEF3C7;
-    color: #92400E;
+    filter: brightness(0.95);
 }
 
 .saved-section-del-btn {
     border: none;
-    border-left: 1px solid #FDE68A;
+    border-left: 1px solid var(--sec-border, #FDE68A);
     background: transparent;
-    color: #B45309;
+    color: var(--sec-text, #B45309);
     font-size: 12px;
     font-weight: 800;
     line-height: 1;
@@ -596,6 +594,78 @@ select {
 .saved-section-del-btn:hover {
     background: #FEE2E2;
     color: var(--mute-color);
+}
+
+/* 5 Distinct Color Shades for Marked Difficult Sections (Shared by Chips, Score Overlays & Timeline) */
+.sec-shade-0 {
+    --sec-chip-bg: #FFE4E6;
+    --sec-border: #F43F5E;
+    --sec-text: #881337;
+    --sec-score-bg: rgba(244, 63, 94, 0.12);
+    --sec-score-border: rgba(244, 63, 94, 0.55);
+}
+
+.sec-shade-1 {
+    --sec-chip-bg: #FEF3C7;
+    --sec-border: #D97706;
+    --sec-text: #78350F;
+    --sec-score-bg: rgba(245, 158, 11, 0.14);
+    --sec-score-border: rgba(217, 119, 6, 0.55);
+}
+
+.sec-shade-2 {
+    --sec-chip-bg: #EDE9FE;
+    --sec-border: #8B5CF6;
+    --sec-text: #4C1D95;
+    --sec-score-bg: rgba(139, 92, 246, 0.12);
+    --sec-score-border: rgba(139, 92, 246, 0.55);
+}
+
+.sec-shade-3 {
+    --sec-chip-bg: #D1FAE5;
+    --sec-border: #10B981;
+    --sec-text: #064E3B;
+    --sec-score-bg: rgba(16, 185, 129, 0.13);
+    --sec-score-border: rgba(16, 185, 129, 0.55);
+}
+
+.sec-shade-4 {
+    --sec-chip-bg: #E0F2FE;
+    --sec-border: #0284C7;
+    --sec-text: #0C4A6E;
+    --sec-score-bg: rgba(2, 132, 199, 0.12);
+    --sec-score-border: rgba(2, 132, 199, 0.55);
+}
+
+/* Shaded Marked Section Overlay on the Sheet Music Score & Timeline */
+.saved-sections-score-layer {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 0;
+}
+
+.score-saved-section-shade {
+    position: absolute;
+    background: var(--sec-score-bg, rgba(244, 63, 94, 0.12));
+    border-top: 2px solid var(--sec-score-border, rgba(244, 63, 94, 0.55));
+    border-bottom: 2px solid var(--sec-score-border, rgba(244, 63, 94, 0.55));
+    border-left: 2px dashed var(--sec-score-border, rgba(244, 63, 94, 0.55));
+    border-right: 2px dashed var(--sec-score-border, rgba(244, 63, 94, 0.55));
+    border-radius: 6px;
+    pointer-events: none;
+}
+
+.timeline-saved-section-mark {
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    height: 7px;
+    background: var(--sec-score-border, rgba(244, 63, 94, 0.55));
+    opacity: 0.45;
+    border-radius: 3px;
+    pointer-events: none;
+    z-index: 1;
 }
 
 .saved-sections-actions {

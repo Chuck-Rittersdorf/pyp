@@ -3545,6 +3545,7 @@
         if (!state.scoreLoaded || !Array.isArray(state.savedSections) || state.savedSections.length === 0) {
             row.hidden = true;
             list.innerHTML = '';
+            renderSavedSectionScoreShades();
             return;
         }
 
@@ -3553,7 +3554,9 @@
         const currBounds = state.loopEnabled ? getLoopBoundsTicks() : null;
         const frag = document.createDocumentFragment();
 
-        for (const sec of state.savedSections) {
+        for (let idx = 0; idx < state.savedSections.length; idx++) {
+            const sec = state.savedSections[idx];
+            const shadeClass = `sec-shade-${idx % 5}`;
             const isActive = Boolean(
                 state.loopEnabled &&
                 currBounds &&
@@ -3562,7 +3565,7 @@
             );
 
             const chip = document.createElement('div');
-            chip.className = `saved-section-chip${isActive ? ' active' : ''}`;
+            chip.className = `saved-section-chip ${shadeClass}${isActive ? ' active' : ''}`;
             chip.setAttribute('role', 'listitem');
 
             const jumpBtn = document.createElement('button');
@@ -3591,6 +3594,127 @@
         }
 
         list.appendChild(frag);
+        renderSavedSectionScoreShades();
+    }
+
+    /**
+     * Renders distinct shaded background overlays directly on the sheet music (and on the timeline track)
+     * for each saved difficult section so marked sections visually stand out on the score.
+     */
+    function renderSavedSectionScoreShades() {
+        const box = dom.scoreDisplayArea;
+        const inner = box ? (box.querySelector('.osmd-score-inner') || box) : null;
+
+        // 1. Update timeline scrubber saved section marks
+        if (dom.sliderWithTicks) {
+            dom.sliderWithTicks.querySelectorAll('.timeline-saved-section-mark').forEach((el) => el.remove());
+            if (state.scoreLoaded && state.totalMusicalTicks > 0 && Array.isArray(state.savedSections) && state.savedSections.length > 0) {
+                for (let idx = 0; idx < state.savedSections.length; idx++) {
+                    const sec = state.savedSections[idx];
+                    const shadeClass = `sec-shade-${idx % 5}`;
+                    const leftPct = Math.max(0, Math.min(100, (sec.startTicks / state.totalMusicalTicks) * 100));
+                    const widthPct = Math.max(0.6, Math.min(100 - leftPct, ((sec.endTicks - sec.startTicks) / state.totalMusicalTicks) * 100));
+                    const mark = document.createElement('div');
+                    mark.className = `timeline-saved-section-mark ${shadeClass}`;
+                    mark.style.left = `calc(7px + (100% - 14px) * ${(leftPct / 100).toFixed(4)})`;
+                    mark.style.width = `calc((100% - 14px) * ${(widthPct / 100).toFixed(4)})`;
+                    dom.sliderWithTicks.appendChild(mark);
+                }
+            }
+        }
+
+        if (!inner) return;
+        let layer = inner.querySelector('.saved-sections-score-layer');
+        if (!state.scoreLoaded || !state.osmd || !Array.isArray(state.savedSections) || state.savedSections.length === 0) {
+            if (layer) layer.remove();
+            return;
+        }
+
+        if (!layer) {
+            layer = document.createElement('div');
+            layer.className = 'saved-sections-score-layer';
+            inner.insertBefore(layer, inner.firstChild);
+        } else {
+            layer.innerHTML = '';
+        }
+
+        const mList = state.osmd.GraphicSheet?.MeasureList;
+        if (!Array.isArray(mList) || mList.length === 0) return;
+
+        const effZoom = getEffectiveOsmdZoom();
+        const unitToPx = 10 * effZoom;
+        const frag = document.createDocumentFragment();
+
+        for (let idx = 0; idx < state.savedSections.length; idx++) {
+            const sec = state.savedSections[idx];
+            const shadeClass = `sec-shade-${idx % 5}`;
+            const startM = Math.max(0, (sec.startBar || 1) - 1);
+            const endM = Math.min(mList.length - 1, (sec.endBar || sec.startBar || 1) - 1);
+
+            const rowBoxes = [];
+            for (let mIdx = startM; mIdx <= endM; mIdx++) {
+                const col = mList[mIdx];
+                if (!Array.isArray(col)) continue;
+
+                let minX = Infinity;
+                let maxX = -Infinity;
+                let minY = Infinity;
+                let maxY = -Infinity;
+
+                for (let sIdx = 0; sIdx < col.length; sIdx++) {
+                    const gm = col[sIdx];
+                    if (!gm || gm.isReducedToMultiRest) continue;
+                    const pos = gm.PositionAndShape?.AbsolutePosition;
+                    const size = gm.PositionAndShape?.Size;
+                    if (!pos || !size || !(size.width > 0.01)) continue;
+                    if (mIdx > 0 && pos.x <= 0.01) continue;
+
+                    minX = Math.min(minX, pos.x * unitToPx);
+                    maxX = Math.max(maxX, (pos.x + size.width) * unitToPx);
+                    minY = Math.min(minY, Math.max(0, (pos.y - 1.2) * unitToPx));
+                    maxY = Math.max(maxY, (pos.y + (size.height > 0 ? size.height : 4.0) + 1.2) * unitToPx);
+                }
+
+                if (!Number.isFinite(minX) || !Number.isFinite(maxX) || maxX <= minX) continue;
+
+                // Narrow horizontal span to exact note bounds on start/end measure if note-precise
+                if (sec.isNotePrecise && state.cursorSteps.length > 0) {
+                    if (mIdx === startM && typeof sec.startTicks === 'number') {
+                        const sStep = state.cursorSteps[getStepIndexAtTicks(sec.startTicks)];
+                        if (sStep && sStep.measureIndex === mIdx && sStep.x >= minX && sStep.x < maxX - 6) {
+                            minX = Math.max(minX, sStep.x - 6 * effZoom);
+                        }
+                    }
+                    if (mIdx === endM && typeof sec.endTicks === 'number') {
+                        const eStep = state.cursorSteps[getStepIndexAtTicks(Math.max(sec.startTicks, sec.endTicks - 4))];
+                        if (eStep && eStep.measureIndex === mIdx && eStep.x > minX) {
+                            maxX = Math.min(maxX, eStep.x + 22 * effZoom);
+                        }
+                    }
+                }
+
+                const lastBox = rowBoxes[rowBoxes.length - 1];
+                if (lastBox && Math.abs(lastBox.minY - minY) < 14 && minX >= lastBox.minX - 8) {
+                    lastBox.maxX = Math.max(lastBox.maxX, maxX);
+                    lastBox.minY = Math.min(lastBox.minY, minY);
+                    lastBox.maxY = Math.max(lastBox.maxY, maxY);
+                } else {
+                    rowBoxes.push({ minX, maxX, minY, maxY });
+                }
+            }
+
+            for (const rb of rowBoxes) {
+                const shadeEl = document.createElement('div');
+                shadeEl.className = `score-saved-section-shade ${shadeClass}`;
+                shadeEl.style.left = `${rb.minX.toFixed(1)}px`;
+                shadeEl.style.top = `${rb.minY.toFixed(1)}px`;
+                shadeEl.style.width = `${Math.max(12, rb.maxX - rb.minX).toFixed(1)}px`;
+                shadeEl.style.height = `${Math.max(30, rb.maxY - rb.minY).toFixed(1)}px`;
+                frag.appendChild(shadeEl);
+            }
+        }
+
+        layer.appendChild(frag);
     }
 
     function copyShareableSavedSectionsLink() {
@@ -4136,6 +4260,7 @@
         );
 
         state.highlightedStaffBands = collectStaffBandsForPartIds(highlightedPartIds);
+        renderSavedSectionScoreShades();
 
         if (!state.scoreLoaded || !state.osmd || state.highlightedStaffBands.length === 0) {
             if (layer) layer.remove();
