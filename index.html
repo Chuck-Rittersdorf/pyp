@@ -99,6 +99,7 @@
                     </label>
                     <button type="button" class="loop-pick-score-btn" id="loopPickScoreBtn" title="Tap two notes or bars on the score to set A–B loop (or Shift+Click / Long-Press on score)">Pick A–B</button>
                     <button type="button" class="loop-pick-score-btn loop-trainer-btn" id="melismaTrainerBtn" title="Melisma Trainer: start at 50% tempo, auto +5% each repeat up to 110%, then reset to main tempo" aria-pressed="false">50→110%</button>
+                    <button type="button" class="loop-pick-score-btn loop-save-mark-btn" id="saveSectionMarkBtn" title="Save current A–B loop as a difficult section for this score">★ Save</button>
                 </div>
             </div>
 
@@ -283,8 +284,18 @@
         </div>
     </main>
 
-    <!-- Bottom Dock: Bar Timeline + Audio Controls + Collapsible Part Mixer -->
+    <!-- Bottom Dock: Bar Timeline + Saved Difficult Sections + Audio Controls + Collapsible Part Mixer -->
     <footer class="bottom-dock" id="bottomDock">
+        <!-- Saved Difficult Sections Bar (auto-shown when score has saved sections) -->
+        <div class="saved-sections-row" id="savedSectionsRow" hidden>
+            <span class="saved-sections-label" title="Saved difficult sections for this score (stored in your browser)">★ Difficult Sections:</span>
+            <div class="saved-sections-list" id="savedSectionsList" role="list"></div>
+            <div class="saved-sections-actions">
+                <button type="button" class="saved-sections-action-btn" id="shareSavedSectionsBtn" title="Copy a shareable link with these marked sections">Share Link</button>
+                <button type="button" class="saved-sections-action-btn saved-sections-clear-btn" id="clearAllSectionsBtn" title="Delete all saved sections for this score">Clear All</button>
+            </div>
+        </div>
+
         <!-- Row 1: Full-Width Bar Timeline Scrubber -->
         <div class="timeline-row">
             <span id="currentTimeDisplay" class="bar-badge current-bar-badge" title="Current Bar">Bar 1</span>

@@ -114,6 +114,11 @@
         loopEndInput: document.getElementById('loopEndInput'),
         loopPickScoreBtn: document.getElementById('loopPickScoreBtn'),
         melismaTrainerBtn: document.getElementById('melismaTrainerBtn'),
+        saveSectionMarkBtn: document.getElementById('saveSectionMarkBtn'),
+        savedSectionsRow: document.getElementById('savedSectionsRow'),
+        savedSectionsList: document.getElementById('savedSectionsList'),
+        shareSavedSectionsBtn: document.getElementById('shareSavedSectionsBtn'),
+        clearAllSectionsBtn: document.getElementById('clearAllSectionsBtn'),
         loopPickBanner: document.getElementById('loopPickBanner'),
         loopPickBannerText: document.getElementById('loopPickBannerText'),
         loopPickCancelBtn: document.getElementById('loopPickCancelBtn'),
@@ -229,6 +234,7 @@
         loopAnchorSvgB: null,
         melismaTrainerEnabled: false,
         melismaMainTempoPercent: CONFIG.DEFAULT_TEMPO_PERCENT,
+        savedSections: [], // Array of { id, startBar, endBar, startTicks, endTicks, isNotePrecise, label } for current score
         metronomeEnabled: false,
 
         // Audio Engine & Multi-Instrument Sample Cache
@@ -3390,6 +3396,334 @@
         }
         updateLoopTrackHighlight();
         updateStaffBarNumberLoopMarkers();
+        renderSavedSectionsUI();
+    }
+
+    // ===========================================
+    // SAVED DIFFICULT SECTIONS (PER-SCORE LOCALSTORAGE + SHARE LINK)
+    // ===========================================
+
+    const SAVED_SECTIONS_STORAGE_PREFIX = 'pyp_saved_sections_v1::';
+
+    function getActiveScoreStorageKey() {
+        if (!state.scoreLoaded) return null;
+        const normTitle = String(state.scoreTitle || 'untitled')
+            .trim()
+            .toLowerCase()
+            .replace(/\s+/g, '_');
+        const numBars = state.barData.length || 0;
+        const numParts = Object.keys(state.parts).length || 0;
+        return `${SAVED_SECTIONS_STORAGE_PREFIX}${normTitle}::${numBars}b_${numParts}p`;
+    }
+
+    function loadSavedSectionsForCurrentScore() {
+        state.savedSections = [];
+        const key = getActiveScoreStorageKey();
+        if (!key) {
+            renderSavedSectionsUI();
+            return;
+        }
+        try {
+            const raw = window.localStorage.getItem(key);
+            if (raw) {
+                const parsed = JSON.parse(raw);
+                if (Array.isArray(parsed)) {
+                    state.savedSections = parsed.filter(
+                        (item) => item && typeof item.startBar === 'number' && typeof item.endBar === 'number'
+                    );
+                }
+            }
+        } catch (err) {
+            console.warn('[PYP] Could not load saved sections from localStorage:', err);
+        }
+        applyPendingUrlMarksIfMatchingScore();
+        renderSavedSectionsUI();
+    }
+
+    function persistSavedSectionsForCurrentScore() {
+        const key = getActiveScoreStorageKey();
+        if (!key) return;
+        try {
+            if (!state.savedSections.length) {
+                window.localStorage.removeItem(key);
+            } else {
+                window.localStorage.setItem(key, JSON.stringify(state.savedSections));
+            }
+        } catch (err) {
+            console.warn('[PYP] Could not save sections to localStorage:', err);
+        }
+    }
+
+    function saveCurrentLoopAsDifficultSection() {
+        if (!state.scoreLoaded || !state.barData.length) return;
+        if (!state.loopEnabled) {
+            toast('Enable an A–B loop first to save it as a difficult section', 'info');
+            return;
+        }
+
+        const { startTicks, endTicks } = getLoopBoundsTicks();
+        const startBar = state.loopStartBar;
+        const endBar = state.loopEndBar;
+        const isNotePrecise = typeof state.loopCustomStartTicks === 'number' && typeof state.loopCustomEndTicks === 'number';
+
+        // Avoid exact duplicates
+        const existing = state.savedSections.find(
+            (s) => s.startBar === startBar && s.endBar === endBar && s.startTicks === startTicks && s.endTicks === endTicks
+        );
+        if (existing) {
+            toast(`Section "${existing.label}" is already saved`, 'info', 2200);
+            return;
+        }
+
+        const baseLabel = startBar === endBar ? `Bar ${startBar}` : `Bars ${startBar}–${endBar}`;
+        const label = isNotePrecise ? `${baseLabel} (Notes)` : baseLabel;
+
+        const newEntry = {
+            id: `sec_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            startBar,
+            endBar,
+            startTicks,
+            endTicks,
+            isNotePrecise,
+            label,
+        };
+
+        state.savedSections.push(newEntry);
+        state.savedSections.sort((a, b) => (a.startTicks - b.startTicks) || (a.endTicks - b.endTicks));
+        persistSavedSectionsForCurrentScore();
+        renderSavedSectionsUI();
+        toast(`Saved difficult section: ${label}`, 'success', 2600);
+    }
+
+    function activateSavedSection(sectionId) {
+        if (!state.scoreLoaded || !state.barData.length) return;
+        const entry = state.savedSections.find((s) => s.id === sectionId);
+        if (!entry) return;
+
+        state.loopStartBar = Math.max(1, Math.min(state.barData.length, entry.startBar));
+        state.loopEndBar = Math.max(state.loopStartBar, Math.min(state.barData.length, entry.endBar));
+        if (entry.isNotePrecise && typeof entry.startTicks === 'number' && typeof entry.endTicks === 'number') {
+            state.loopCustomStartTicks = Math.max(0, Math.min(state.totalMusicalTicks, entry.startTicks));
+            state.loopCustomEndTicks = Math.max(state.loopCustomStartTicks + 12, Math.min(state.totalMusicalTicks, entry.endTicks));
+        } else {
+            state.loopCustomStartTicks = null;
+            state.loopCustomEndTicks = null;
+        }
+        clearLoopNoteAnchorHighlights();
+        state.loopEnabled = true;
+        cancelLoopPickMode();
+        syncLoopInputsUI();
+
+        const targetTicks = getLoopBoundsTicks().startTicks;
+        seekToTicks(targetTicks, { snapScroll: true, keepPlaying: state.isPlaying });
+        toast(`Loaded section: ${entry.label}`, 'info', 2200);
+    }
+
+    function deleteSavedSection(sectionId) {
+        const idx = state.savedSections.findIndex((s) => s.id === sectionId);
+        if (idx === -1) return;
+        const [removed] = state.savedSections.splice(idx, 1);
+        persistSavedSectionsForCurrentScore();
+        renderSavedSectionsUI();
+        toast(`Removed saved section: ${removed.label}`, 'info', 2200);
+    }
+
+    function clearAllSavedSectionsForCurrentScore() {
+        if (!state.savedSections.length) return;
+        const count = state.savedSections.length;
+        state.savedSections = [];
+        persistSavedSectionsForCurrentScore();
+        renderSavedSectionsUI();
+        toast(`Cleared all ${count} saved section${count === 1 ? '' : 's'} for this score`, 'info', 2600);
+    }
+
+    function renderSavedSectionsUI() {
+        const row = dom.savedSectionsRow;
+        const list = dom.savedSectionsList;
+        if (!row || !list) return;
+
+        if (!state.scoreLoaded || !Array.isArray(state.savedSections) || state.savedSections.length === 0) {
+            row.hidden = true;
+            list.innerHTML = '';
+            return;
+        }
+
+        row.hidden = false;
+        list.innerHTML = '';
+        const currBounds = state.loopEnabled ? getLoopBoundsTicks() : null;
+        const frag = document.createDocumentFragment();
+
+        for (const sec of state.savedSections) {
+            const isActive = Boolean(
+                state.loopEnabled &&
+                currBounds &&
+                Math.abs(currBounds.startTicks - sec.startTicks) <= 6 &&
+                Math.abs(currBounds.endTicks - sec.endTicks) <= 6
+            );
+
+            const chip = document.createElement('div');
+            chip.className = `saved-section-chip${isActive ? ' active' : ''}`;
+            chip.setAttribute('role', 'listitem');
+
+            const jumpBtn = document.createElement('button');
+            jumpBtn.type = 'button';
+            jumpBtn.className = 'saved-section-jump-btn';
+            jumpBtn.textContent = sec.label;
+            jumpBtn.title = `Jump to and loop ${sec.label}`;
+            jumpBtn.addEventListener('click', () => {
+                activateSavedSection(sec.id);
+            });
+
+            const delBtn = document.createElement('button');
+            delBtn.type = 'button';
+            delBtn.className = 'saved-section-del-btn';
+            delBtn.textContent = '×';
+            delBtn.title = `Delete saved section ${sec.label}`;
+            delBtn.setAttribute('aria-label', `Delete saved section ${sec.label}`);
+            delBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                deleteSavedSection(sec.id);
+            });
+
+            chip.appendChild(jumpBtn);
+            chip.appendChild(delBtn);
+            frag.appendChild(chip);
+        }
+
+        list.appendChild(frag);
+    }
+
+    function copyShareableSavedSectionsLink() {
+        if (!state.scoreLoaded || !state.savedSections.length) {
+            toast('Save at least one difficult section first to share a link', 'info');
+            return;
+        }
+
+        const params = new URLSearchParams();
+        const folderVal = dom.scoresFolderSelect?.value || '';
+        if (folderVal) {
+            params.set('score', folderVal);
+        } else if (state.scoreTitle) {
+            params.set('title', state.scoreTitle);
+        }
+
+        const highlightedPart = Object.values(state.parts).find((p) => p.highlighted);
+        if (highlightedPart) {
+            params.set('part', highlightedPart.name);
+        }
+
+        // Encode each saved section as startBar-endBar:startTicks-endTicks:isNotePrecise
+        const marksStr = state.savedSections
+            .map((s) => `${s.startBar}-${s.endBar}.${s.startTicks}-${s.endTicks}.${s.isNotePrecise ? 1 : 0}`)
+            .join(',');
+        params.set('marks', marksStr);
+
+        const baseUrl = `${window.location.origin}${window.location.pathname}${window.location.search}`;
+        const shareUrl = `${baseUrl}#${params.toString()}`;
+
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+            navigator.clipboard.writeText(shareUrl).then(() => {
+                toast('Copied practice link with saved sections to clipboard!', 'success', 3200);
+            }).catch(() => {
+                window.location.hash = params.toString();
+                toast('Updated browser URL with saved sections — copy it from the address bar!', 'info', 3400);
+            });
+        } else {
+            window.location.hash = params.toString();
+            toast('Updated browser URL with saved sections — copy it from the address bar!', 'info', 3400);
+        }
+    }
+
+    function applyPendingUrlMarksIfMatchingScore() {
+        if (!state.pendingUrlMarks || !state.scoreLoaded || !state.barData.length) return;
+        const pending = state.pendingUrlMarks;
+
+        // If pending link specified a title or score file, verify it matches (or apply if only one was requested)
+        if (pending.partName) {
+            const matchPart = Object.values(state.parts).find(
+                (p) => p.name.toLowerCase() === pending.partName.toLowerCase()
+            );
+            if (matchPart && !matchPart.highlighted) {
+                togglePartHighlight(matchPart.id);
+            }
+        }
+
+        if (Array.isArray(pending.marks) && pending.marks.length > 0) {
+            let added = 0;
+            for (const m of pending.marks) {
+                const startBar = Math.max(1, Math.min(state.barData.length, m.startBar));
+                const endBar = Math.max(startBar, Math.min(state.barData.length, m.endBar));
+                const sBarObj = state.barData[startBar - 1];
+                const eBarObj = state.barData[endBar - 1];
+                const startTicks = typeof m.startTicks === 'number' ? m.startTicks : (sBarObj ? sBarObj.startTicks : 0);
+                const endTicks = typeof m.endTicks === 'number' ? m.endTicks : (eBarObj ? eBarObj.endTicks : state.totalMusicalTicks);
+                const isNotePrecise = Boolean(m.isNotePrecise);
+
+                const exists = state.savedSections.some(
+                    (s) => s.startBar === startBar && s.endBar === endBar && s.startTicks === startTicks && s.endTicks === endTicks
+                );
+                if (!exists) {
+                    const baseLabel = startBar === endBar ? `Bar ${startBar}` : `Bars ${startBar}–${endBar}`;
+                    state.savedSections.push({
+                        id: `sec_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                        startBar,
+                        endBar,
+                        startTicks,
+                        endTicks,
+                        isNotePrecise,
+                        label: isNotePrecise ? `${baseLabel} (Notes)` : baseLabel,
+                    });
+                    added++;
+                }
+            }
+            if (added > 0) {
+                state.savedSections.sort((a, b) => (a.startTicks - b.startTicks) || (a.endTicks - b.endTicks));
+                persistSavedSectionsForCurrentScore();
+            }
+        }
+        state.pendingUrlMarks = null;
+    }
+
+    function checkUrlHashForSharedSectionsOnStartup() {
+        const rawHash = (window.location.hash || '').replace(/^#/, '').trim();
+        if (!rawHash) return;
+        try {
+            const params = new URLSearchParams(rawHash);
+            const scoreFile = params.get('score') || '';
+            const title = params.get('title') || '';
+            const partName = params.get('part') || '';
+            const marksRaw = params.get('marks') || '';
+
+            const marks = [];
+            if (marksRaw) {
+                for (const token of marksRaw.split(',')) {
+                    const parts = token.trim().split('.');
+                    const [sBarStr, eBarStr] = (parts[0] || '').split('-');
+                    const [sTickStr, eTickStr] = (parts[1] || '').split('-');
+                    const sBar = parseInt(sBarStr, 10);
+                    const eBar = parseInt(eBarStr || sBarStr, 10);
+                    if (sBar > 0 && eBar >= sBar) {
+                        marks.push({
+                            startBar: sBar,
+                            endBar: eBar,
+                            startTicks: sTickStr ? parseInt(sTickStr, 10) : null,
+                            endTicks: eTickStr ? parseInt(eTickStr, 10) : null,
+                            isNotePrecise: parts[2] === '1',
+                        });
+                    }
+                }
+            }
+
+            if (marks.length > 0 || partName) {
+                state.pendingUrlMarks = { scoreFile, title, partName, marks };
+            }
+            if (scoreFile) {
+                if (dom.scoresFolderSelect) dom.scoresFolderSelect.value = scoreFile;
+                loadScoreFromScoresFolder(scoreFile);
+            }
+        } catch (err) {
+            console.warn('[PYP] Failed to parse URL hash parameters:', err);
+        }
     }
 
     function toggleMelismaTrainer(forceState) {
@@ -5488,6 +5822,7 @@
             extractScoreData(false);
             randomizeTempoWithin10Percent({ showToast: false });
             setScoreControlsEnabled(true);
+            loadSavedSectionsForCurrentScore();
             syncLoopInputsUI();
 
             if (window.PYP_UX && Object.keys(state.parts).length > 1) {
@@ -7346,6 +7681,7 @@
         state.currentStepIndex = 0;
         state.loopEnabled = false;
         state.melismaTrainerEnabled = false;
+        state.savedSections = [];
         state.loopStartBar = 1;
         state.loopEndBar = 4;
         cancelLoopPickMode();
@@ -7512,6 +7848,26 @@
                 toggleMelismaTrainer();
             });
         }
+
+        if (dom.saveSectionMarkBtn) {
+            dom.saveSectionMarkBtn.addEventListener('click', () => {
+                saveCurrentLoopAsDifficultSection();
+            });
+        }
+
+        if (dom.shareSavedSectionsBtn) {
+            dom.shareSavedSectionsBtn.addEventListener('click', () => {
+                copyShareableSavedSectionsLink();
+            });
+        }
+
+        if (dom.clearAllSectionsBtn) {
+            dom.clearAllSectionsBtn.addEventListener('click', () => {
+                clearAllSavedSectionsForCurrentScore();
+            });
+        }
+
+        checkUrlHashForSharedSectionsOnStartup();
 
         if (dom.loopPickScoreBtn) {
             dom.loopPickScoreBtn.addEventListener('click', () => {

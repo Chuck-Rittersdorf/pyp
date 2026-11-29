@@ -501,6 +501,136 @@ select {
     color: #FFFFFF;
 }
 
+.loop-save-mark-btn {
+    border-color: rgba(217, 119, 6, 0.55);
+    color: #B45309;
+    background: #FFFBEB;
+}
+
+.loop-save-mark-btn:hover {
+    background: #D97706;
+    border-color: #B45309;
+    color: #FFFFFF;
+}
+
+/* Saved Difficult Sections Bar in Bottom Dock */
+.saved-sections-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 18px;
+    background: #FFFBEB;
+    border-bottom: 1px solid #FDE68A;
+    min-height: 30px;
+}
+
+.saved-sections-row[hidden] {
+    display: none !important;
+}
+
+.saved-sections-label {
+    font-size: 11.5px;
+    font-weight: 700;
+    color: #92400E;
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+
+.saved-sections-list {
+    flex: 1 1 auto;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    overflow-x: auto;
+    padding: 1px 0;
+}
+
+.saved-section-chip {
+    display: inline-flex;
+    align-items: center;
+    border-radius: var(--radius-pill);
+    border: 1px solid #F59E0B;
+    background: #FFFFFF;
+    overflow: hidden;
+    flex-shrink: 0;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+    transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.saved-section-chip.active {
+    background: #FEF3C7;
+    border-color: #D97706;
+    box-shadow: 0 0 0 1px rgba(217, 119, 6, 0.25);
+}
+
+.saved-section-jump-btn {
+    border: none;
+    background: transparent;
+    color: #78350F;
+    font-family: var(--font-sans);
+    font-size: 11.5px;
+    font-weight: 700;
+    padding: 2px 7px 2px 9px;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.saved-section-jump-btn:hover {
+    background: #FEF3C7;
+    color: #92400E;
+}
+
+.saved-section-del-btn {
+    border: none;
+    border-left: 1px solid #FDE68A;
+    background: transparent;
+    color: #B45309;
+    font-size: 12px;
+    font-weight: 800;
+    line-height: 1;
+    padding: 2px 7px 2px 5px;
+    cursor: pointer;
+    transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.saved-section-del-btn:hover {
+    background: #FEE2E2;
+    color: var(--mute-color);
+}
+
+.saved-sections-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex-shrink: 0;
+}
+
+.saved-sections-action-btn {
+    height: 22px;
+    padding: 0 8px;
+    border-radius: 4px;
+    border: 1px solid #F59E0B;
+    background: #FFFFFF;
+    color: #92400E;
+    font-family: var(--font-sans);
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.saved-sections-action-btn:hover {
+    background: #FEF3C7;
+    border-color: #D97706;
+}
+
+.saved-sections-clear-btn:hover {
+    background: #FEE2E2;
+    border-color: var(--mute-color);
+    color: var(--mute-color);
+}
+
 /* Floating A-B Loop Selection Banner in Score Viewport */
 .loop-pick-banner {
     position: absolute;
@@ -2444,6 +2574,32 @@ kbd {
     }
 
     /* Compact Bottom Dock (Timeline + Audio Row + Part Mixer) */
+    .saved-sections-row {
+        padding: 3px 6px;
+        gap: 5px;
+        min-height: 24px;
+    }
+
+    .saved-sections-label {
+        font-size: 10px;
+    }
+
+    .saved-section-jump-btn {
+        font-size: 10px;
+        padding: 1px 5px 1px 7px;
+    }
+
+    .saved-section-del-btn {
+        font-size: 11px;
+        padding: 1px 5px 1px 4px;
+    }
+
+    .saved-sections-action-btn {
+        height: 19px;
+        padding: 0 5px;
+        font-size: 9.5px;
+    }
+
     .timeline-row {
         padding: 10px 6px 2px;
         gap: 5px;
