@@ -113,6 +113,7 @@
         loopStartInput: document.getElementById('loopStartInput'),
         loopEndInput: document.getElementById('loopEndInput'),
         loopPickScoreBtn: document.getElementById('loopPickScoreBtn'),
+        melismaTrainerBtn: document.getElementById('melismaTrainerBtn'),
         loopPickBanner: document.getElementById('loopPickBanner'),
         loopPickBannerText: document.getElementById('loopPickBannerText'),
         loopPickCancelBtn: document.getElementById('loopPickCancelBtn'),
@@ -226,6 +227,8 @@
         loopPickAnchorBar: null,    // 1-based bar number for point A while awaiting point B
         loopAnchorSvgA: null,
         loopAnchorSvgB: null,
+        melismaTrainerEnabled: false,
+        melismaMainTempoPercent: CONFIG.DEFAULT_TEMPO_PERCENT,
         metronomeEnabled: false,
 
         // Audio Engine & Multi-Instrument Sample Cache
@@ -2750,10 +2753,13 @@
         const rawTicks = Math.max(0, Tone.Transport.ticks);
         const audibleTicks = getAudibleTransportTicks();
 
-        // 1. Handle A-B Bar Loop seamlessly
+        // 1. Handle A-B Bar Loop seamlessly (with optional Melisma Trainer 50% -> 110% auto +5% speed-up)
         if (state.loopEnabled && state.barData.length > 0) {
             const { startTicks, endTicks } = getLoopBoundsTicks();
             if (audibleTicks >= endTicks - 2) {
+                if (state.melismaTrainerEnabled) {
+                    advanceMelismaTrainerOnLoopWrap();
+                }
                 jumpTransportWhilePlaying(startTicks);
                 state.rafId = requestAnimationFrame(playbackFrameLoop);
                 return;
@@ -3236,6 +3242,9 @@
         if (dom.tempoSlider) dom.tempoSlider.value = String(state.tempoPercent);
         if (dom.tempoValueOutput) dom.tempoValueOutput.textContent = `${state.tempoPercent}%`;
         if (dom.tempoBpmOutput) dom.tempoBpmOutput.textContent = `(${effectiveBpm} BPM)`;
+        if (dom.melismaTrainerBtn && state.melismaTrainerEnabled) {
+            dom.melismaTrainerBtn.textContent = `Trainer ${state.tempoPercent}%`;
+        }
     }
 
     function applyTempoPercent(pct) {
@@ -3365,8 +3374,50 @@
         if (dom.loopRangeInputs) {
             dom.loopRangeInputs.hidden = !state.loopEnabled;
         }
+        if (dom.melismaTrainerBtn) {
+            dom.melismaTrainerBtn.classList.toggle('active', Boolean(state.melismaTrainerEnabled));
+            dom.melismaTrainerBtn.setAttribute('aria-pressed', String(Boolean(state.melismaTrainerEnabled)));
+            dom.melismaTrainerBtn.textContent = state.melismaTrainerEnabled
+                ? `Trainer ${state.tempoPercent}%`
+                : '50→110%';
+        }
         updateLoopTrackHighlight();
         updateStaffBarNumberLoopMarkers();
+    }
+
+    function toggleMelismaTrainer(forceState) {
+        const nextState = typeof forceState === 'boolean' ? forceState : !state.melismaTrainerEnabled;
+        if (nextState === state.melismaTrainerEnabled) return;
+
+        if (nextState) {
+            state.melismaMainTempoPercent = state.tempoPercent || CONFIG.DEFAULT_TEMPO_PERCENT;
+            state.melismaTrainerEnabled = true;
+            applyTempoPercent(50);
+            syncLoopInputsUI();
+            toast(`Melisma Trainer ON: Starting at 50%, +5% per loop up to 110% (main tempo: ${state.melismaMainTempoPercent}%)`, 'info', 3400);
+        } else {
+            state.melismaTrainerEnabled = false;
+            const restorePct = state.melismaMainTempoPercent || CONFIG.DEFAULT_TEMPO_PERCENT;
+            applyTempoPercent(restorePct);
+            syncLoopInputsUI();
+            toast(`Melisma Trainer OFF: Restored main tempo (${restorePct}%)`);
+        }
+    }
+
+    function advanceMelismaTrainerOnLoopWrap() {
+        if (!state.melismaTrainerEnabled) return;
+        if (state.tempoPercent >= 110) {
+            state.melismaTrainerEnabled = false;
+            const restorePct = state.melismaMainTempoPercent || CONFIG.DEFAULT_TEMPO_PERCENT;
+            applyTempoPercent(restorePct);
+            syncLoopInputsUI();
+            toast(`Melisma Trainer complete (50% → 110%)! Reset to main tempo (${restorePct}%)`, 'success', 3600);
+        } else {
+            const nextPct = Math.min(110, state.tempoPercent + 5);
+            applyTempoPercent(nextPct);
+            syncLoopInputsUI();
+            toast(`Melisma Trainer: ${nextPct}% (${Math.round(getEffectiveBpm())} BPM)`, 'info', 1800);
+        }
     }
 
     function syncLoopPickBannerUI() {
@@ -4225,9 +4276,39 @@
             }
         }
 
-        // 2. Group contiguous kept bars into timeline slices with seamless output timestamps
-        const slices = [];
+        // 2. If a vocal part starts right in Bar 1 (so there is no opening piano/accompaniment -1 bar),
+        //    prepend 1 empty count-in bar at the start for metronome count-in clicks
+        const countInClickEvents = [];
         let outCursorSec = 0;
+
+        if (anyTargetNotes && hasPartNote[0] && bars.length > 0) {
+            const firstBar = bars[0];
+            const numerator = firstBar.numerator || 4;
+            const denominator = firstBar.denominator || 4;
+            const beatWhole = (numerator === 6 || numerator === 9 || numerator === 12) && denominator === 8
+                ? 3 / 8
+                : 1 / denominator;
+            const beatTicks = Math.max(1, Math.round(beatWhole * tpWhole));
+            const barDurTicks = Math.max(beatTicks, (firstBar.endTicks - firstBar.startTicks) || tpWhole);
+            const firstBarBpm = Math.max(10, firstBar.bpm || state.baseScoreBpm || CONFIG.DEFAULT_BPM);
+            const secPerTick = ((60 / firstBarBpm) * 4) / tpWhole;
+
+            let beatPos = 0;
+            let beatIdx = 0;
+            while (beatPos < barDurTicks - 2) {
+                countInClickEvents.push({
+                    timeSec: beatPos * secPerTick,
+                    isDownbeat: beatIdx === 0,
+                });
+                beatPos += beatTicks;
+                beatIdx++;
+                if (beatIdx > 32) break;
+            }
+            outCursorSec = barDurTicks * secPerTick;
+        }
+
+        // 3. Group contiguous kept bars into timeline slices with seamless output timestamps
+        const slices = [];
         let idx = 0;
 
         while (idx < numBars) {
@@ -4269,6 +4350,7 @@
             slices,
             totalRenderedSec: outCursorSec,
             skippedBarsCount,
+            countInClickEvents,
         };
     }
 
@@ -4342,7 +4424,7 @@
             await Promise.all(uniquePatches.map((pid) => loadInstrumentBuffersOnce(pid)));
 
             const { ticksToSec: rawTicksToSec } = buildTickToSecondsConverterAt100PercentTempo();
-            const { slices, totalRenderedSec, skippedBarsCount } = buildMp3TimelineSlicesForPart(targetPartId, rawTicksToSec);
+            const { slices, totalRenderedSec, skippedBarsCount, countInClickEvents } = buildMp3TimelineSlicesForPart(targetPartId, rawTicksToSec);
             const totalScoreSec = Math.max(1.0, totalRenderedSec) + 1.4;
             const sampleRate = 44100;
             const totalFrames = Math.max(sampleRate, Math.ceil(totalScoreSec * sampleRate));
@@ -4362,6 +4444,28 @@
             const masterBus = offlineCtx.createGain();
             masterBus.gain.setValueAtTime(0.90, 0);
             masterBus.connect(masterCompressor);
+
+            // Schedule 1-bar count-in clicks at the very start ONLY when a vocal part starts from Bar 1
+            if (Array.isArray(countInClickEvents) && countInClickEvents.length > 0) {
+                for (let cIdx = 0; cIdx < countInClickEvents.length; cIdx++) {
+                    const click = countInClickEvents[cIdx];
+                    const t = Math.max(0, click.timeSec);
+                    const osc = offlineCtx.createOscillator();
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(click.isDownbeat ? 1180 : 820, t);
+
+                    const clickEnv = offlineCtx.createGain();
+                    const peak = click.isDownbeat ? 0.42 : 0.25;
+                    clickEnv.gain.setValueAtTime(0.0001, t);
+                    clickEnv.gain.linearRampToValueAtTime(peak, t + 0.002);
+                    clickEnv.gain.exponentialRampToValueAtTime(0.0001, t + 0.045);
+
+                    osc.connect(clickEnv);
+                    clickEnv.connect(masterBus);
+                    osc.start(t);
+                    osc.stop(t + 0.05);
+                }
+            }
 
             // Precompute custom PeriodicWave for 'wave' (Smooth Wave) instrument
             const waveReal = new Float32Array([0, 0, 0, 0, 0]);
@@ -5118,6 +5222,7 @@
         state.highlightedStaffBands = [];
         state.centeredStaffBands = [];
         state.loopEnabled = false;
+        state.melismaTrainerEnabled = false;
         cancelLoopPickMode();
         setScoreControlsEnabled(false);
 
@@ -6441,6 +6546,9 @@
             cancelLoopPickMode();
         }
         if (state.loopEnabled) {
+            if (state.melismaTrainerEnabled) {
+                toggleMelismaTrainer(false);
+            }
             state.loopEnabled = false;
             state.loopCustomStartTicks = null;
             state.loopCustomEndTicks = null;
@@ -7032,6 +7140,7 @@
         state.playbackStartTicks = 0;
         state.currentStepIndex = 0;
         state.loopEnabled = false;
+        state.melismaTrainerEnabled = false;
         state.loopStartBar = 1;
         state.loopEndBar = 4;
         cancelLoopPickMode();
@@ -7165,12 +7274,22 @@
                     }
                     toast(`Loop enabled: Bars ${state.loopStartBar}–${state.loopEndBar}`);
                 } else {
+                    if (state.melismaTrainerEnabled) {
+                        toggleMelismaTrainer(false);
+                    }
                     state.loopCustomStartTicks = null;
                     state.loopCustomEndTicks = null;
                     clearLoopNoteAnchorHighlights();
                     cancelLoopPickMode();
                 }
                 syncLoopInputsUI();
+            });
+        }
+
+        if (dom.melismaTrainerBtn) {
+            dom.melismaTrainerBtn.addEventListener('click', () => {
+                if (!state.scoreLoaded) return;
+                toggleMelismaTrainer();
             });
         }
 
