@@ -31,6 +31,7 @@
         MAX_CURSOR_STEPS: 60000,
         DEFAULT_PITCH_HZ: 440,
         BAROQUE_PITCH_HZ: 415,
+        BT_KEEPALIVE_GAIN: 0.0004,
     };
 
     // Helper to build full URL map for an instrument folder
@@ -256,6 +257,10 @@
         metronomeGain: null,
         playbackPart: null,
         metronomePart: null,
+        btKeepAliveSource: null,
+        btKeepAliveGain: null,
+        btKeepAliveBuffer: null,
+        btKeepAliveStopTimer: null,
 
         // Per-part mixer:
         // { [partId]: { id, name, volume, muted, soloed, patchId, detectedPatchId, isVocal, roleTag, isLoadingPatch, gainNode, filterNode, instrument } }
@@ -968,6 +973,144 @@
         });
     }
 
+
+    /**
+         * Builds a seamless 2-second low-passed (~800 Hz) noise buffer normalized to peak 1.0.
+         * Midrange energy survives Bluetooth SBC/AAC codecs without introducing high-frequency speaker hiss.
+         */
+    function getOrCreateBluetoothKeepAliveBuffer(rawCtx) {
+        if (state.btKeepAliveBuffer && state.btKeepAliveBuffer.sampleRate === rawCtx.sampleRate) {
+            return state.btKeepAliveBuffer;
+        }
+        const sampleRate = rawCtx.sampleRate || 44100;
+        const length = sampleRate * 2;
+        const fadeSamples = Math.min(Math.floor(sampleRate * 0.015), Math.floor(length / 4));
+        const buffer = rawCtx.createBuffer(1, length, sampleRate);
+        const data = buffer.getChannelData(0);
+
+        // One-pole lowpass (~800 Hz)
+        const dt = 1 / sampleRate;
+        const rc = 1 / (2 * Math.PI * 800);
+        const alpha = dt / (rc + dt);
+
+        // Warmup so the filter starts in steady state
+        let prev = 0;
+        for (let i = 0; i < 256; i++) {
+            prev += alpha * ((Math.random() * 2 - 1) - prev);
+        }
+
+        for (let i = 0; i < length; i++) {
+            prev += alpha * ((Math.random() * 2 - 1) - prev);
+            data[i] = prev;
+        }
+
+        // Overlap-crossfade a short continuation tail into the start for a click-free loop seam
+        for (let i = 0; i < fadeSamples; i++) {
+            prev += alpha * ((Math.random() * 2 - 1) - prev);
+            const t = i / fadeSamples;
+            data[i] = prev * (1 - t) + data[i] * t;
+        }
+
+        // Normalize to peak 1.0 so CONFIG.BT_KEEPALIVE_GAIN sets an exact, sample-rate-independent level
+        let maxAbs = 0;
+        for (let i = 0; i < length; i++) {
+            const abs = Math.abs(data[i]);
+            if (abs > maxAbs) maxAbs = abs;
+        }
+        if (maxAbs > 0) {
+            const inv = 1 / maxAbs;
+            for (let i = 0; i < length; i++) {
+                data[i] *= inv;
+            }
+        }
+
+        state.btKeepAliveBuffer = buffer;
+        return buffer;
+    }
+
+    function startBluetoothKeepAlive() {
+        if (!state.audioInitialized) return;
+        const rawCtx = getRawAudioContext();
+        if (!rawCtx) return;
+
+        if (state.btKeepAliveStopTimer) {
+            window.clearTimeout(state.btKeepAliveStopTimer);
+            state.btKeepAliveStopTimer = null;
+        }
+
+        const targetGain = CONFIG.BT_KEEPALIVE_GAIN ?? 0.0004;
+
+        // If already active (or mid fade-out on rapid Pause -> Play), smoothly ramp back up
+        if (state.btKeepAliveSource && state.btKeepAliveGain) {
+            try {
+                const now = rawCtx.currentTime;
+                state.btKeepAliveGain.gain.cancelScheduledValues(now);
+                state.btKeepAliveGain.gain.setValueAtTime(state.btKeepAliveGain.gain.value, now);
+                state.btKeepAliveGain.gain.linearRampToValueAtTime(targetGain, now + 0.025);
+            } catch (_) { /* ignore */ }
+            return;
+        }
+
+        try {
+            const buffer = getOrCreateBluetoothKeepAliveBuffer(rawCtx);
+            const src = rawCtx.createBufferSource();
+            src.buffer = buffer;
+            src.loop = true;
+
+            const gain = rawCtx.createGain();
+            const now = rawCtx.currentTime;
+            gain.gain.setValueAtTime(0, now);
+            gain.gain.linearRampToValueAtTime(targetGain, now + 0.025);
+
+            src.connect(gain);
+            gain.connect(rawCtx.destination);
+            src.start(now);
+
+            state.btKeepAliveSource = src;
+            state.btKeepAliveGain = gain;
+        } catch (err) {
+            console.warn('[PYP] Could not start Bluetooth keep-alive:', err);
+        }
+    }
+
+    function stopBluetoothKeepAlive() {
+        if (state.btKeepAliveStopTimer) {
+            window.clearTimeout(state.btKeepAliveStopTimer);
+            state.btKeepAliveStopTimer = null;
+        }
+
+        const src = state.btKeepAliveSource;
+        const gain = state.btKeepAliveGain;
+        if (!src || !gain) return;
+
+        const rawCtx = getRawAudioContext();
+        const cleanup = () => {
+            try { src.stop(); } catch (_) { /* ignore */ }
+            try { src.disconnect(); } catch (_) { /* ignore */ }
+            try { gain.disconnect(); } catch (_) { /* ignore */ }
+            if (state.btKeepAliveSource === src) state.btKeepAliveSource = null;
+            if (state.btKeepAliveGain === gain) state.btKeepAliveGain = null;
+        };
+
+        if (!rawCtx || rawCtx.state !== 'running') {
+            cleanup();
+            return;
+        }
+
+        try {
+            const now = rawCtx.currentTime;
+            gain.gain.cancelScheduledValues(now);
+            gain.gain.setValueAtTime(gain.gain.value, now);
+            gain.gain.linearRampToValueAtTime(0, now + 0.025);
+            state.btKeepAliveStopTimer = window.setTimeout(() => {
+                state.btKeepAliveStopTimer = null;
+                cleanup();
+            }, 40);
+        } catch (_) {
+            cleanup();
+        }
+    }
+
     /**
      * Claims OS Media Audio Focus so background apps (Podcasts, YouTube, Spotify) automatically pause
      * and Bluetooth/USB audio interfaces lock onto PYP's playback stream.
@@ -986,7 +1129,7 @@
                 p.catch(() => { /* ignore autoplay policy if outside gesture */ });
             }
         }
-
+        startBluetoothKeepAlive();
         try {
             if ('mediaSession' in navigator) {
                 configureMediaSessionHandlers();
@@ -1003,6 +1146,7 @@
     }
 
     function releaseOsAudioFocus() {
+        stopBluetoothKeepAlive();
         try {
             if (state.focusAudioEl && !state.focusAudioEl.paused) {
                 state.focusAudioEl.pause();
