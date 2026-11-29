@@ -6944,7 +6944,7 @@
 
     const DEFAULT_SCORES_FOLDER_FILES = [
         'BWV110_01_Chorus_Unser_Mund_sei_voll_Lachens.mxl',
-        'BWV110_07_Alleluja!_Alleluja!.mxl',
+        'BWV110_07_Choral_ Alleluja!_Alleluja!.mxl',
         'BWV248_01_jauchzet_frohlocket_johann_sebastian_bach.mxl',
         'Johann Kuhnau Magnificat/01_Magnifcat_anima_mea.mxl',
         'Johann Kuhnau Magnificat/04_Quia_fecit_mihi_magna.mxl',
