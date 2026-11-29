@@ -8986,6 +8986,23 @@
             });
         }
 
+        // Keep --app-height synced with the actual visible viewport (visualViewport) so Android/iOS browsers
+        // with a bottom URL/navigation bar never cover the bottom Part Mixer dock
+        const syncVisualViewportHeight = () => {
+            const vv = window.visualViewport;
+            const visibleH = (vv && vv.height > 100) ? Math.round(vv.height) : window.innerHeight;
+            if (visibleH > 100) {
+                document.documentElement.style.setProperty('--app-height', `${visibleH}px`);
+            }
+        };
+        syncVisualViewportHeight();
+        window.addEventListener('resize', syncVisualViewportHeight);
+        window.addEventListener('orientationchange', syncVisualViewportHeight);
+        if (window.visualViewport) {
+            window.visualViewport.addEventListener('resize', syncVisualViewportHeight);
+            window.visualViewport.addEventListener('scroll', syncVisualViewportHeight);
+        }
+
         // Responsive Window Resize (Debounced: re-align bar ticks, update Continuous View centering, or re-render Page View)
         let resizeTimer = null;
         let lastBoxWidth = dom.scoreDisplayArea ? dom.scoreDisplayArea.clientWidth : 0;
