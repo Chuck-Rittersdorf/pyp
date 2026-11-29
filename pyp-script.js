@@ -124,6 +124,7 @@
         loopPickCancelBtn: document.getElementById('loopPickCancelBtn'),
         activeLoopBanner: document.getElementById('activeLoopBanner'),
         activeLoopBannerText: document.getElementById('activeLoopBannerText'),
+        activeLoopSaveBtn: document.getElementById('activeLoopSaveBtn'),
         activeLoopExitBtn: document.getElementById('activeLoopExitBtn'),
         loopTrackHighlight: document.getElementById('loopTrackHighlight'),
         metronomeToggleButton: document.getElementById('metronomeToggleButton'),
@@ -8308,6 +8309,13 @@
             dom.loopPickCancelBtn.addEventListener('click', (e) => {
                 e.stopPropagation();
                 cancelLoopPickMode();
+            });
+        }
+
+        if (dom.activeLoopSaveBtn) {
+            dom.activeLoopSaveBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                saveCurrentLoopAsDifficultSection();
             });
         }
 
