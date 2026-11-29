@@ -852,9 +852,12 @@
     function applyAllPartGains(immediate = false) {
         const partList = Object.values(state.parts);
         const anySoloed = partList.some((p) => p.soloed);
+        const activeCount = partList.filter((p) => !p.muted && (!anySoloed || p.soloed) && p.volume > 0).length;
+        // Prevent 12-15 part full-orchestral scores (like BWV 248) from overloading/clipping mobile speakers on tutti passages
+        const ensembleHeadroom = activeCount > 6 ? Math.sqrt(6 / activeCount) : 1.0;
 
         for (const part of partList) {
-            let effective = volumePercentToGain(part.volume);
+            let effective = volumePercentToGain(part.volume) * ensembleHeadroom;
             if (part.muted || (anySoloed && !part.soloed)) {
                 effective = 0;
             }
@@ -1344,10 +1347,12 @@
             const durFactor = def.durationFactor ?? 0.95;
             const durationSec = Math.max(0.05, ev.durationWhole * secPerWhole * durFactor);
 
-            // Enhance articulation contrast when a part is highlighted ('H')
-            const noteVel = part.highlighted
+            // Enhance articulation contrast when a part is highlighted ('H'),
+            // and gently tame ultra-fast 32nd/64th-note written-out trills & timpani rolls (e.g. in BWV 248) so overlapping release tails don't clip
+            const rapidOrnamentScale = ev.durationWhole <= 0.035 ? 0.68 : 1.0;
+            const noteVel = (part.highlighted
                 ? Math.min(1, ev.velocity * 1.15)
-                : (anyHighlighted ? ev.velocity * 0.72 : ev.velocity);
+                : (anyHighlighted ? ev.velocity * 0.72 : ev.velocity)) * rapidOrnamentScale;
 
             try {
                 part.instrument.triggerAttackRelease(freqHz, durationSec, audioTime, noteVel);
