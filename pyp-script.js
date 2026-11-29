@@ -605,18 +605,17 @@
 
     function ensureMasterAudioChain() {
         if (state.masterGain) return;
-        // Use a smooth, slow-release compressor (250ms release, soft 12dB knee) before a -3dB ceiling limiter.
-        // A bare Tone.Limiter(-1) has a 10ms release time that modulates individual wave cycles on sustained tones,
-        // causing audible overdrive/intermodulation distortion on mobile devices when multiple voices sum together.
-        state.masterLimiter = new Tone.Limiter(-3).toDestination();
+        // Use a single smooth native Web Audio DynamicsCompressor (via Tone.Compressor) with clean input headroom
+        // instead of chaining Tone.Compressor -> Tone.Limiter (Tone.Limiter adds an extra lookahead delay node
+        // and fast brickwall modulation that can cause subtle ticks/crackles on mobile CPU threads).
         state.masterCompressor = new Tone.Compressor({
-            threshold: -12,
-            ratio: 3,
-            attack: 0.015,
+            threshold: -14,
+            ratio: 3.5,
+            attack: 0.012,
             release: 0.25,
             knee: 12,
-        }).connect(state.masterLimiter);
-        state.masterGain = new Tone.Gain(state.masterMuted ? 0 : masterVolumeToGain(state.masterVolume)).connect(state.masterCompressor);
+        }).toDestination();
+        state.masterGain = new Tone.Gain(state.masterMuted ? 0 : masterVolumeToGain(state.masterVolume) * 0.85).connect(state.masterCompressor);
 
         state.metronomeGain = new Tone.Gain(0.45).connect(state.masterGain);
         state.metronomeSynth = new Tone.Synth({
@@ -770,7 +769,7 @@
             }
             part.instrument = new Tone.Sampler({
                 urls: bufferMap,
-                attack: 0.002,
+                attack: 0.006,
                 release: def.release ?? 0.5,
                 volume: def.volumeDb ?? -2,
             }).connect(targetDest);
@@ -833,7 +832,7 @@
     }
 
     function applyMasterVolume() {
-        const gainVal = state.masterMuted ? 0 : masterVolumeToGain(state.masterVolume);
+        const gainVal = state.masterMuted ? 0 : masterVolumeToGain(state.masterVolume) * 0.85;
         if (state.masterGain) {
             state.masterGain.gain.rampTo(gainVal, 0.02);
         }
@@ -918,9 +917,9 @@
             writeStr(36, 'data');
             view.setUint32(40, dataBytes, true);
 
-            // Alternating ±1 LSB (-90.3 dBFS) so OS silence detectors treat it as an active media stream
+            // Pure zero PCM silence (eliminates the 4kHz Nyquist hiss and 1-second loop tick on Android mobile speakers)
             for (let i = 0; i < numSamples; i++) {
-                view.setInt16(44 + i * 2, (i & 1) ? 1 : -1, true);
+                view.setInt16(44 + i * 2, 0, true);
             }
 
             const blob = new Blob([buffer], { type: 'audio/wav' });
@@ -929,7 +928,7 @@
             audio.loop = true;
             audio.playsInline = true;
             audio.preload = 'auto';
-            audio.volume = 0.01;
+            audio.volume = 0.0001;
             audio.setAttribute('playsinline', '');
             audio.setAttribute('webkit-playsinline', '');
             state.focusAudioEl = audio;
@@ -1143,8 +1142,9 @@
                     // Set scheduling lookahead to 80ms (compensated in getAudibleTransportTicks) so UI interactions never starve audio
                     try {
                         const ctx = typeof Tone.getContext === 'function' ? Tone.getContext() : Tone.context;
+                        const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
                         if (ctx && typeof ctx.lookAhead === 'number') {
-                            ctx.lookAhead = 0.08;
+                            ctx.lookAhead = isMobile ? 0.14 : 0.08;
                         }
                     } catch (_) { /* ignore */ }
                     ensureMasterAudioChain();
