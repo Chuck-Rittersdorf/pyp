@@ -3868,6 +3868,64 @@
         }
     }
 
+    function clearSharedUrlHash() {
+        if (!window.location.hash) return;
+        try {
+            window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
+        } catch (_) { /* ignore */ }
+    }
+
+    function commitImportedUrlSections(incomingSanitized, mode = 'replace') {
+        if (!Array.isArray(incomingSanitized) || !incomingSanitized.length) return;
+
+        if (mode === 'replace') {
+            state.savedSections = [...incomingSanitized];
+            state.savedSections.sort((a, b) => (a.startTicks - b.startTicks) || (a.endTicks - b.endTicks));
+            persistSavedSectionsForCurrentScore();
+            renderSavedSectionsUI();
+            toast(`Updated saved sections from link (${state.savedSections.length} section${state.savedSections.length === 1 ? '' : 's'})`, 'success', 3200);
+        } else {
+            let added = 0;
+            for (const sanitized of incomingSanitized) {
+                const exists = state.savedSections.some(
+                    (s) =>
+                        s.startBar === sanitized.startBar &&
+                        s.endBar === sanitized.endBar &&
+                        Math.abs(s.startTicks - sanitized.startTicks) <= 6 &&
+                        Math.abs(s.endTicks - sanitized.endTicks) <= 6
+                );
+                if (!exists) {
+                    state.savedSections.push(sanitized);
+                    added++;
+                }
+            }
+            state.savedSections.sort((a, b) => (a.startTicks - b.startTicks) || (a.endTicks - b.endTicks));
+            persistSavedSectionsForCurrentScore();
+            renderSavedSectionsUI();
+            toast(`Combined shared sections (${added} new added, ${state.savedSections.length} total)`, 'success', 3200);
+        }
+    }
+
+    function openImportMarksConflictModal(incomingSanitized) {
+        const modal = document.getElementById('importMarksModal');
+        const desc = document.getElementById('importMarksModalDesc');
+        if (!modal) {
+            commitImportedUrlSections(incomingSanitized, 'replace');
+            return;
+        }
+        state.pendingConflictMarks = incomingSanitized;
+        if (desc) {
+            desc.textContent = `This device already has ${state.savedSections.length} saved section${state.savedSections.length === 1 ? '' : 's'} for "${state.scoreTitle}", and the shared link has ${incomingSanitized.length}. Would you like to replace this device's sections with the link, or combine both?`;
+        }
+        modal.hidden = false;
+    }
+
+    function closeImportMarksConflictModal() {
+        const modal = document.getElementById('importMarksModal');
+        if (modal) modal.hidden = true;
+        state.pendingConflictMarks = null;
+    }
+
     function applyPendingUrlMarksIfMatchingScore() {
         if (!state.pendingUrlMarks || !state.scoreLoaded || !state.barData.length) return;
         const pending = state.pendingUrlMarks;
@@ -3892,30 +3950,35 @@
         }
 
         if (Array.isArray(pending.marks) && pending.marks.length > 0) {
-            let added = 0;
-            for (const m of pending.marks) {
-                const sanitized = sanitizeSavedSectionForLiveScore(m);
-                if (!sanitized) continue;
+            const incomingSanitized = pending.marks
+                .map((m) => sanitizeSavedSectionForLiveScore(m))
+                .filter(Boolean);
 
-                const exists = state.savedSections.some(
-                    (s) =>
-                        s.startBar === sanitized.startBar &&
-                        s.endBar === sanitized.endBar &&
-                        Math.abs(s.startTicks - sanitized.startTicks) <= 6 &&
-                        Math.abs(s.endTicks - sanitized.endTicks) <= 6
-                );
-                if (!exists) {
-                    state.savedSections.push(sanitized);
-                    added++;
+            if (incomingSanitized.length > 0) {
+                if (state.savedSections.length === 0) {
+                    // No existing sections on this device -> apply directly
+                    commitImportedUrlSections(incomingSanitized, 'replace');
+                } else {
+                    // Check if incoming list is already identical to existing list
+                    const isIdentical =
+                        incomingSanitized.length === state.savedSections.length &&
+                        incomingSanitized.every((inc) =>
+                            state.savedSections.some(
+                                (s) =>
+                                    s.startBar === inc.startBar &&
+                                    s.endBar === inc.endBar &&
+                                    Math.abs(s.startTicks - inc.startTicks) <= 6 &&
+                                    Math.abs(s.endTicks - inc.endTicks) <= 6
+                            )
+                        );
+                    if (!isIdentical) {
+                        openImportMarksConflictModal(incomingSanitized);
+                    }
                 }
-            }
-            if (added > 0) {
-                state.savedSections.sort((a, b) => (a.startTicks - b.startTicks) || (a.endTicks - b.endTicks));
-                persistSavedSectionsForCurrentScore();
-                toast(`Restored ${added} shared section${added === 1 ? '' : 's'} from link`, 'success', 3200);
             }
         }
         state.pendingUrlMarks = null;
+        clearSharedUrlHash();
     }
 
     function checkUrlHashForSharedSectionsOnStartup() {
@@ -3952,13 +4015,25 @@
                 state.pendingUrlMarks = { scoreFile, title, partName, marks };
             }
             if (scoreFile) {
-                if (dom.scoresFolderSelect) dom.scoresFolderSelect.value = scoreFile;
-                loadScoreFromScoresFolder(scoreFile);
+                const alreadyLoadedSameFolderFile =
+                    state.scoreLoaded &&
+                    dom.scoresFolderSelect &&
+                    dom.scoresFolderSelect.value === scoreFile;
+                if (alreadyLoadedSameFolderFile) {
+                    applyPendingUrlMarksIfMatchingScore();
+                } else {
+                    if (dom.scoresFolderSelect) dom.scoresFolderSelect.value = scoreFile;
+                    loadScoreFromScoresFolder(scoreFile);
+                }
             } else if (title && (marks.length > 0 || partName)) {
-                // User opened a Share Link for a custom uploaded file (.mid / .xml / .mxl)
-                window.setTimeout(() => {
-                    toast(`Shared sections ready for "${title}" — please open "${title}" from your device to load them.`, 'info', 6500);
-                }, 350);
+                if (state.scoreLoaded && (state.scoreTitle || '').trim().toLowerCase() === title.trim().toLowerCase()) {
+                    applyPendingUrlMarksIfMatchingScore();
+                } else {
+                    // User opened a Share Link for a custom uploaded file (.mid / .xml / .mxl)
+                    window.setTimeout(() => {
+                        toast(`Shared sections ready for "${title}" — please open "${title}" from your device to load them.`, 'info', 6500);
+                    }, 350);
+                }
             }
         } catch (err) {
             console.warn('[PYP] Failed to parse URL hash parameters:', err);
@@ -8108,6 +8183,33 @@
             });
         }
 
+        const importMarksModal = document.getElementById('importMarksModal');
+        const closeImportMarksModalBtn = document.getElementById('closeImportMarksModalBtn');
+        const combineImportMarksBtn = document.getElementById('combineImportMarksBtn');
+        const replaceImportMarksBtn = document.getElementById('replaceImportMarksBtn');
+
+        if (closeImportMarksModalBtn) closeImportMarksModalBtn.addEventListener('click', closeImportMarksConflictModal);
+        if (combineImportMarksBtn) {
+            combineImportMarksBtn.addEventListener('click', () => {
+                const incoming = state.pendingConflictMarks;
+                closeImportMarksConflictModal();
+                if (incoming) commitImportedUrlSections(incoming, 'combine');
+            });
+        }
+        if (replaceImportMarksBtn) {
+            replaceImportMarksBtn.addEventListener('click', () => {
+                const incoming = state.pendingConflictMarks;
+                closeImportMarksConflictModal();
+                if (incoming) commitImportedUrlSections(incoming, 'replace');
+            });
+        }
+        if (importMarksModal) {
+            importMarksModal.addEventListener('click', (e) => {
+                if (e.target === importMarksModal) closeImportMarksConflictModal();
+            });
+        }
+
+        window.addEventListener('hashchange', checkUrlHashForSharedSectionsOnStartup);
         checkUrlHashForSharedSectionsOnStartup();
 
         if (dom.loopPickScoreBtn) {

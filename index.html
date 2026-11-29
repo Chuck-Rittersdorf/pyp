@@ -449,6 +449,26 @@
         </div>
     </div>
 
+    <!-- Shared Sections Conflict Resolution Modal (Replace vs Combine when device already has saved sections) -->
+    <div class="modal-backdrop" id="importMarksModal" hidden role="dialog" aria-modal="true" aria-labelledby="importMarksModalTitle">
+        <div class="modal-card confirm-modal-card">
+            <div class="modal-header">
+                <h3 id="importMarksModalTitle">Update Saved Sections?</h3>
+                <button class="icon-btn icon-btn-sm" id="closeImportMarksModalBtn" aria-label="Close">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+                        <line x1="18" y1="6" x2="6" y2="18"></line>
+                        <line x1="6" y1="6" x2="18" y2="18"></line>
+                    </svg>
+                </button>
+            </div>
+            <p class="confirm-modal-desc" id="importMarksModalDesc">This device already has saved sections for this score. Would you like to replace them with the shared link or combine both?</p>
+            <div class="confirm-modal-actions">
+                <button type="button" class="tool-btn" id="combineImportMarksBtn" title="Keep existing sections on this device and add any new ones from the link">Combine Both</button>
+                <button type="button" class="tool-btn tool-btn-primary" id="replaceImportMarksBtn" title="Replace this device's saved sections with the updated list from the link">Replace with Link</button>
+            </div>
+        </div>
+    </div>
+
     <!-- Interactive Guided Tour Overlay -->
     <div class="tour-overlay" id="tourOverlay" hidden role="dialog" aria-modal="true" aria-labelledby="tourStepTitle">
         <div class="tour-spotlight" id="tourSpotlight"></div>
