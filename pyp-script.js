@@ -8987,11 +8987,15 @@
         }
 
         // Keep --app-height synced with the actual visible viewport (visualViewport) so Android/iOS browsers
-        // with a bottom URL/navigation bar never cover the bottom Part Mixer dock
+        // with a bottom URL/navigation bar (such as DuckDuckGo, Firefox, Samsung Internet) never cover the bottom Part Mixer dock
         const syncVisualViewportHeight = () => {
-            const vv = window.visualViewport;
-            const visibleH = (vv && vv.height > 100) ? Math.round(vv.height) : window.innerHeight;
-            if (visibleH > 100) {
+            const candidates = [
+                window.innerHeight,
+                window.visualViewport ? window.visualViewport.height : 0,
+                document.documentElement ? document.documentElement.clientHeight : 0,
+            ].filter((h) => typeof h === 'number' && h > 100);
+            if (candidates.length > 0) {
+                const visibleH = Math.floor(Math.min(...candidates));
                 document.documentElement.style.setProperty('--app-height', `${visibleH}px`);
             }
         };

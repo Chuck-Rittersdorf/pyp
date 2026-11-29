@@ -2700,10 +2700,14 @@ kbd {
     }
 
     /* Compact Bottom Dock (Timeline + Audio Row + Part Mixer) */
+    .bottom-dock {
+        padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+    }
+
     .saved-sections-row {
-        padding: 3px 6px;
+        padding: 2px 6px;
         gap: 5px;
-        min-height: 24px;
+        min-height: 22px;
     }
 
     .saved-sections-label {
@@ -2744,7 +2748,7 @@ kbd {
     }
 
     .timeline-row {
-        padding: 10px 6px 2px;
+        padding: 7px 6px 1px;
         gap: 5px;
     }
 
@@ -2859,20 +2863,20 @@ kbd {
 
     /* Compact Part Mixer Drawer & Part Cards on mobile */
     .part-mixer-drawer {
-        padding: 3px 6px 4px;
-        min-height: 38px;
+        padding: 2px 6px 4px;
+        min-height: 36px;
         gap: 6px;
     }
 
     .part-mixer-scroll {
         gap: 5px;
-        padding-bottom: 1px;
+        padding-bottom: 2px;
     }
 
     .part-control-entry {
         min-width: 162px;
-        padding: 3px 6px;
-        gap: 2px;
+        padding: 2px 6px 3px;
+        gap: 1.5px;
         border-radius: 6px;
     }
 
