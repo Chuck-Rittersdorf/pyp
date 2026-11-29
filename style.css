@@ -1766,6 +1766,13 @@ kbd {
     background: var(--accent-soft);
     border-color: var(--accent);
     color: var(--accent);
+    cursor: pointer;
+}
+
+.part-mp3-btn.is-exporting:hover {
+    background: #FEE2E2;
+    border-color: var(--mute-color);
+    color: var(--mute-color);
 }
 
 .part-instrument-select:hover {
@@ -1943,6 +1950,36 @@ kbd {
     gap: 6px;
     font-size: 12.5px;
     color: var(--text-secondary);
+}
+
+.confirm-modal-card {
+    max-width: 390px;
+}
+
+.confirm-modal-desc {
+    margin: 0 0 18px;
+    font-size: 13.5px;
+    line-height: 1.5;
+    color: var(--text-secondary);
+}
+
+.confirm-modal-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 10px;
+}
+
+.tool-btn-danger {
+    background: var(--mute-color);
+    border-color: var(--mute-color);
+    color: #FFFFFF;
+}
+
+.tool-btn-danger:hover:not(:disabled) {
+    background: #B91C1C;
+    border-color: #B91C1C;
+    color: #FFFFFF;
 }
 
 .toast-container {

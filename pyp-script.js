@@ -2889,6 +2889,10 @@
 
     async function startPlayback() {
         if (!state.scoreLoaded || !state.notes.length) return;
+        if (state.isExportingMp3) {
+            toast('MP3 rendering in progress — click the spinning MP3 button if you want to cancel it', 'info', 2600);
+            return;
+        }
         if (state.isPlaying) return;
 
         const ready = await ensureAudioReady();
@@ -3166,17 +3170,20 @@
         const playIcon = btn.querySelector('.icon-play');
         const pauseIcon = btn.querySelector('.icon-pause');
         const spinner = dom.audioLoadingSpinner;
+        const isBusyLoading = Boolean(state.isLoadingAudio || state.isExportingMp3);
 
-        btn.disabled = !state.scoreLoaded || !state.notes.length || state.isLoadingAudio;
-        btn.classList.toggle('playing', Boolean(state.isPlaying && !state.isLoadingAudio));
-        btn.classList.toggle('loading', Boolean(state.isLoadingAudio));
+        btn.disabled = !state.scoreLoaded || !state.notes.length || isBusyLoading;
+        btn.classList.toggle('playing', Boolean(state.isPlaying && !isBusyLoading));
+        btn.classList.toggle('loading', isBusyLoading);
 
-        if (state.isLoadingAudio) {
+        if (isBusyLoading) {
             setElHidden(playIcon, true);
             setElHidden(pauseIcon, true);
             setElHidden(spinner, false);
-            btn.title = 'Loading instrument samples…';
-            btn.setAttribute('aria-label', 'Loading audio');
+            btn.title = state.isExportingMp3
+                ? 'Rendering MP3 track (playback paused during export)…'
+                : 'Loading instrument samples…';
+            btn.setAttribute('aria-label', state.isExportingMp3 ? 'Rendering MP3' : 'Loading audio');
             btn.setAttribute('aria-pressed', 'false');
         } else if (state.isPlaying) {
             setElHidden(playIcon, true);
@@ -3197,7 +3204,7 @@
         // Sync floating score-viewport Play/Pause button
         if (dom.viewportFloatingPlayBtn) {
             dom.viewportFloatingPlayBtn.disabled = btn.disabled;
-            dom.viewportFloatingPlayBtn.classList.toggle('playing', Boolean(state.isPlaying));
+            dom.viewportFloatingPlayBtn.classList.toggle('playing', Boolean(state.isPlaying && !isBusyLoading));
             const fPlay = dom.viewportFloatingPlayBtn.querySelector('.icon-play');
             const fPause = dom.viewportFloatingPlayBtn.querySelector('.icon-pause');
             setElHidden(fPlay, state.isPlaying);
@@ -4354,11 +4361,49 @@
         };
     }
 
-    async function encodeAudioBufferToMp3Blob(audioBuffer) {
-        if (!window.lamejs || typeof window.lamejs.Mp3Encoder !== 'function') {
-            throw new Error('MP3 encoder library (lamejs) is not loaded.');
+    function updateExportingMp3ButtonProgress(targetPart, progressLabel) {
+        if (!targetPart) return;
+        targetPart.mp3ProgressText = progressLabel;
+        const wrapper = dom.partControlsContentWrapper;
+        if (!wrapper) return;
+        const activeBtn = wrapper.querySelector('.part-mp3-btn.is-exporting .mp3-btn-label');
+        if (activeBtn) {
+            activeBtn.textContent = progressLabel;
         }
+    }
 
+    function openCancelMp3ConfirmModal(targetPart) {
+        const modal = document.getElementById('cancelMp3Modal');
+        const desc = document.getElementById('cancelMp3ModalDesc');
+        if (!modal) return;
+        if (desc && targetPart) {
+            desc.textContent = `An MP3 rehearsal track for "${targetPart.name}" is currently being generated. Do you want to cancel it?`;
+        }
+        modal.hidden = false;
+    }
+
+    function closeCancelMp3ConfirmModal() {
+        const modal = document.getElementById('cancelMp3Modal');
+        if (modal) modal.hidden = true;
+    }
+
+    function confirmCancelActiveMp3Export() {
+        closeCancelMp3ConfirmModal();
+        if (!state.isExportingMp3) return;
+        state.mp3ExportCancelled = true;
+        if (state.activeMp3Worker) {
+            try {
+                state.activeMp3Worker.terminate();
+            } catch (_) { /* ignore */ }
+            state.activeMp3Worker = null;
+        }
+        if (typeof state.activeMp3Reject === 'function') {
+            state.activeMp3Reject(new Error('MP3_EXPORT_CANCELLED'));
+            state.activeMp3Reject = null;
+        }
+    }
+
+    async function encodeAudioBufferToMp3Blob(audioBuffer, targetPart) {
         const numChannels = Math.min(2, audioBuffer.numberOfChannels || 2);
         const sampleRate = audioBuffer.sampleRate || 44100;
         const leftFloat = audioBuffer.getChannelData(0);
@@ -4374,13 +4419,121 @@
             rightInt16[i] = r < 0 ? Math.round(r * 32768) : Math.round(r * 32767);
         }
 
+        if (state.mp3ExportCancelled) {
+            throw new Error('MP3_EXPORT_CANCELLED');
+        }
+
+        // Try fast background Web Worker encoding first so the UI thread stays 100% responsive
+        if (typeof window.Worker === 'function') {
+            try {
+                const workerBlob = new Blob([`
+                    importScripts('https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js');
+                    self.onmessage = function(e) {
+                        try {
+                            const { numChannels, sampleRate, leftBuffer, rightBuffer } = e.data;
+                            const leftInt16 = new Int16Array(leftBuffer);
+                            const rightInt16 = new Int16Array(rightBuffer);
+                            const len = leftInt16.length;
+                            const encoder = new self.lamejs.Mp3Encoder(numChannels, sampleRate, 192);
+                            const chunks = [];
+                            const blockSize = 1152;
+                            let lastPct = -1;
+
+                            for (let i = 0; i < len; i += blockSize) {
+                                const lChunk = leftInt16.subarray(i, i + blockSize);
+                                const rChunk = rightInt16.subarray(i, i + blockSize);
+                                const mp3buf = numChannels > 1
+                                    ? encoder.encodeBuffer(lChunk, rChunk)
+                                    : encoder.encodeBuffer(lChunk);
+                                if (mp3buf && mp3buf.length > 0) {
+                                    chunks.push(new Int8Array(mp3buf));
+                                }
+                                const pct = Math.min(99, Math.floor((i / len) * 100));
+                                if (pct >= lastPct + 8) {
+                                    lastPct = pct;
+                                    self.postMessage({ type: 'progress', pct });
+                                }
+                            }
+                            const flushBuf = encoder.flush();
+                            if (flushBuf && flushBuf.length > 0) {
+                                chunks.push(new Int8Array(flushBuf));
+                            }
+                            const blob = new Blob(chunks, { type: 'audio/mpeg' });
+                            self.postMessage({ type: 'done', blob });
+                        } catch (err) {
+                            self.postMessage({ type: 'error', message: err ? err.message : 'Worker error' });
+                        }
+                    };
+                `], { type: 'application/javascript' });
+
+                const workerUrl = URL.createObjectURL(workerBlob);
+                const mp3BlobFromWorker = await new Promise((resolve, reject) => {
+                    const worker = new Worker(workerUrl);
+                    state.activeMp3Worker = worker;
+                    state.activeMp3Reject = reject;
+
+                    worker.onmessage = (ev) => {
+                        const msg = ev.data || {};
+                        if (msg.type === 'progress') {
+                            updateExportingMp3ButtonProgress(targetPart, `${msg.pct}%`);
+                        } else if (msg.type === 'done') {
+                            state.activeMp3Worker = null;
+                            state.activeMp3Reject = null;
+                            worker.terminate();
+                            URL.revokeObjectURL(workerUrl);
+                            resolve(msg.blob);
+                        } else if (msg.type === 'error') {
+                            state.activeMp3Worker = null;
+                            state.activeMp3Reject = null;
+                            worker.terminate();
+                            URL.revokeObjectURL(workerUrl);
+                            reject(new Error(msg.message || 'Worker MP3 encode failed'));
+                        }
+                    };
+
+                    worker.onerror = (err) => {
+                        state.activeMp3Worker = null;
+                        state.activeMp3Reject = null;
+                        worker.terminate();
+                        URL.revokeObjectURL(workerUrl);
+                        reject(err || new Error('Worker unavailable'));
+                    };
+
+                    const leftCopy = leftInt16.buffer.slice(0);
+                    const rightCopy = rightInt16.buffer.slice(0);
+                    worker.postMessage({
+                        numChannels,
+                        sampleRate,
+                        leftBuffer: leftCopy,
+                        rightBuffer: rightCopy,
+                    }, [leftCopy, rightCopy]);
+                });
+
+                if (mp3BlobFromWorker) {
+                    return mp3BlobFromWorker;
+                }
+            } catch (workerErr) {
+                if (state.mp3ExportCancelled || workerErr?.message === 'MP3_EXPORT_CANCELLED') {
+                    throw new Error('MP3_EXPORT_CANCELLED');
+                }
+                // Fall back to main-thread chunked encoding if Worker importScripts is blocked
+            }
+        }
+
+        if (!window.lamejs || typeof window.lamejs.Mp3Encoder !== 'function') {
+            throw new Error('MP3 encoder library (lamejs) is not loaded.');
+        }
+
         const encoder = new window.lamejs.Mp3Encoder(numChannels, sampleRate, 192);
         const mp3Chunks = [];
         const blockSize = 1152;
-        const yieldEveryBlocks = 180;
+        const yieldEveryBlocks = 50;
         let blockCount = 0;
 
         for (let i = 0; i < len; i += blockSize) {
+            if (state.mp3ExportCancelled) {
+                throw new Error('MP3_EXPORT_CANCELLED');
+            }
             const lChunk = leftInt16.subarray(i, i + blockSize);
             const rChunk = rightInt16.subarray(i, i + blockSize);
             const mp3buf = numChannels > 1
@@ -4391,8 +4544,14 @@
             }
             blockCount++;
             if (blockCount % yieldEveryBlocks === 0) {
+                const pct = Math.min(99, Math.floor((i / len) * 100));
+                updateExportingMp3ButtonProgress(targetPart, `${pct}%`);
                 await new Promise((r) => window.setTimeout(r, 0));
             }
+        }
+
+        if (state.mp3ExportCancelled) {
+            throw new Error('MP3_EXPORT_CANCELLED');
         }
 
         const flushBuf = encoder.flush();
@@ -4408,15 +4567,29 @@
             toast('Load a score first to export an MP3', 'info');
             return;
         }
-        if (state.isExportingMp3) return;
-
         const targetPart = state.parts[targetPartId];
         if (!targetPart) return;
 
+        // If this part is already rendering an MP3, clicking its MP3 button again opens the Cancel confirmation splash
+        if (state.isExportingMp3) {
+            if (targetPart.isExportingMp3) {
+                openCancelMp3ConfirmModal(targetPart);
+            }
+            return;
+        }
+
+        // Pause any active playback and block the Play button with the animated loading spinner during MP3 rendering
+        if (state.isPlaying) {
+            pausePlayback(true);
+        }
+
         state.isExportingMp3 = true;
+        state.mp3ExportCancelled = false;
         targetPart.isExportingMp3 = true;
+        targetPart.mp3ProgressText = 'MP3';
+        updatePlayPauseButtonUI();
         renderPartMixerUI();
-        toast(`Rendering MP3 for ${targetPart.name} (100% tempo, highlighted mix)…`, 'info', 4000);
+        toast(`Rendering MP3 for ${targetPart.name} (click the spinning MP3 button again to cancel)…`, 'info', 4000);
 
         try {
             // Ensure required instrument sample buffers (e.g., Grand Piano) are loaded
@@ -4533,6 +4706,7 @@
 
             const pitchScale = state.concertPitchHz / 440;
             const tpWhole = state.ticksPerWhole || 768;
+            let scheduledCount = 0;
 
             // Schedule all score notes across the active timeline slices (with multibar rests skipped to the -1 bar)
             for (let sIdx = 0; sIdx < slices.length; sIdx++) {
@@ -4540,6 +4714,9 @@
                 const isLastSlice = sIdx === slices.length - 1;
 
                 for (let i = 0; i < state.allScoreNotes.length; i++) {
+                    if (state.mp3ExportCancelled) {
+                        throw new Error('MP3_EXPORT_CANCELLED');
+                    }
                     const n = state.allScoreNotes[i];
                     const chain = partChainMap.get(n.partId);
                     if (!chain) continue;
@@ -4622,11 +4799,27 @@
                         osc.start(startSec);
                         osc.stop(startSec + Math.max(attack, durSec) + release + 0.02);
                     }
+
+                    scheduledCount++;
+                    if (scheduledCount % 1400 === 0) {
+                        await new Promise((r) => window.setTimeout(r, 0));
+                    }
                 }
             }
 
+            if (state.mp3ExportCancelled) {
+                throw new Error('MP3_EXPORT_CANCELLED');
+            }
+
             const renderedBuffer = await offlineCtx.startRendering();
-            const mp3Blob = await encodeAudioBufferToMp3Blob(renderedBuffer);
+            if (state.mp3ExportCancelled) {
+                throw new Error('MP3_EXPORT_CANCELLED');
+            }
+
+            const mp3Blob = await encodeAudioBufferToMp3Blob(renderedBuffer, targetPart);
+            if (state.mp3ExportCancelled) {
+                throw new Error('MP3_EXPORT_CANCELLED');
+            }
 
             const cleanScoreName = (state.scoreTitle || 'Score').replace(/[\\/:*?"<>|]+/g, '').trim();
             const cleanPartName = (targetPart.name || 'Part').replace(/[\\/:*?"<>|]+/g, '').trim();
@@ -4644,11 +4837,21 @@
             const skipMsg = skippedBarsCount > 0 ? ` (skipped ${skippedBarsCount} multi-rest bars)` : '';
             toast(`Downloaded "${fileName}"${skipMsg}`, 'success', 3800);
         } catch (err) {
-            console.error('[PYP] Failed to export MP3:', err);
-            toast(`Could not export MP3: ${err.message || 'Render error'}`, 'error');
+            if (state.mp3ExportCancelled || err?.message === 'MP3_EXPORT_CANCELLED') {
+                toast(`Cancelled MP3 rendering for ${targetPart.name}`, 'info', 2800);
+            } else {
+                console.error('[PYP] Failed to export MP3:', err);
+                toast(`Could not export MP3: ${err.message || 'Render error'}`, 'error');
+            }
         } finally {
+            closeCancelMp3ConfirmModal();
             state.isExportingMp3 = false;
+            state.mp3ExportCancelled = false;
+            state.activeMp3Worker = null;
+            state.activeMp3Reject = null;
             targetPart.isExportingMp3 = false;
+            targetPart.mp3ProgressText = '';
+            updatePlayPauseButtonUI();
             renderPartMixerUI();
         }
     }
@@ -5131,12 +5334,14 @@
             const mp3Btn = document.createElement('button');
             mp3Btn.type = 'button';
             mp3Btn.className = `part-mp3-btn${part.isExportingMp3 ? ' is-exporting' : ''}`;
-            mp3Btn.disabled = Boolean(state.isExportingMp3);
-            mp3Btn.title = `Download MP3 with ${part.name} highlighted (${CONFIG.HIGHLIGHT_MAIN_VOLUME}% volume, other parts ${CONFIG.HIGHLIGHT_OTHER_VOLUME}%, keyboard ${CONFIG.HIGHLIGHT_KEYBOARD_VOLUME}%, at 100% tempo)`;
-            mp3Btn.setAttribute('aria-label', `Download MP3 for ${part.name}`);
+            mp3Btn.disabled = Boolean(state.isExportingMp3 && !part.isExportingMp3);
+            mp3Btn.title = part.isExportingMp3
+                ? `Click to cancel MP3 rendering for ${part.name}`
+                : `Download MP3 with ${part.name} highlighted (${CONFIG.HIGHLIGHT_MAIN_VOLUME}% volume, other parts ${CONFIG.HIGHLIGHT_OTHER_VOLUME}%, keyboard ${CONFIG.HIGHLIGHT_KEYBOARD_VOLUME}%, at 100% tempo)`;
+            mp3Btn.setAttribute('aria-label', part.isExportingMp3 ? `Cancel MP3 rendering for ${part.name}` : `Download MP3 for ${part.name}`);
             mp3Btn.innerHTML = part.isExportingMp3
-                ? `<span class="part-loading-dot"></span><span>MP3</span>`
-                : `<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg><span>MP3</span>`;
+                ? `<span class="part-loading-dot"></span><span class="mp3-btn-label">${part.mp3ProgressText || 'MP3'}</span>`
+                : `<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg><span class="mp3-btn-label">MP3</span>`;
             mp3Btn.addEventListener('click', () => {
                 exportHighlightedPartMp3(part.id);
             });
@@ -7227,6 +7432,21 @@
         bindWelcomeScreenActions();
         initGuidedTourControls();
         discoverScoresFolderOverHttp();
+
+        // Cancel MP3 Rendering confirmation splash modal bindings
+        const cancelMp3Modal = document.getElementById('cancelMp3Modal');
+        const closeCancelMp3ModalBtn = document.getElementById('closeCancelMp3ModalBtn');
+        const keepRenderingMp3Btn = document.getElementById('keepRenderingMp3Btn');
+        const confirmCancelMp3Btn = document.getElementById('confirmCancelMp3Btn');
+
+        if (closeCancelMp3ModalBtn) closeCancelMp3ModalBtn.addEventListener('click', closeCancelMp3ConfirmModal);
+        if (keepRenderingMp3Btn) keepRenderingMp3Btn.addEventListener('click', closeCancelMp3ConfirmModal);
+        if (confirmCancelMp3Btn) confirmCancelMp3Btn.addEventListener('click', confirmCancelActiveMp3Export);
+        if (cancelMp3Modal) {
+            cancelMp3Modal.addEventListener('click', (e) => {
+                if (e.target === cancelMp3Modal) closeCancelMp3ConfirmModal();
+            });
+        }
 
         // Drag & Drop support
         if (window.PYP_UX && typeof window.PYP_UX.initDropZone === 'function') {
