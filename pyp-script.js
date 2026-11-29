@@ -3483,25 +3483,28 @@
 
     const SAVED_SECTIONS_STORAGE_PREFIX = 'pyp_saved_sections_v1::';
 
-    function getActiveScoreStorageKey() {
-        if (!state.scoreLoaded) return null;
-        const folderFile = (dom.scoresFolderSelect?.value || '').trim().toLowerCase().replace(/\\/g, '/');
-        const identifier = folderFile || String(state.scoreTitle || 'untitled')
-            .trim()
-            .toLowerCase()
-            .replace(/\s+/g, '_');
-        return `${SAVED_SECTIONS_STORAGE_PREFIX}${identifier}`;
-    }
-
-    function getLegacyScoreStorageKey() {
-        if (!state.scoreLoaded) return null;
+    function getAllCandidateStorageKeysForCurrentScore() {
+        if (!state.scoreLoaded) return [];
         const normTitle = String(state.scoreTitle || 'untitled')
             .trim()
             .toLowerCase()
             .replace(/\s+/g, '_');
+        const folderFile = (dom.scoresFolderSelect?.value || '').trim().toLowerCase().replace(/\\/g, '/');
         const numBars = state.barData.length || 0;
         const numParts = Object.keys(state.parts).length || 0;
-        return `${SAVED_SECTIONS_STORAGE_PREFIX}${normTitle}::${numBars}b_${numParts}p`;
+
+        const keys = [`${SAVED_SECTIONS_STORAGE_PREFIX}${normTitle}`];
+        if (folderFile) {
+            keys.push(`${SAVED_SECTIONS_STORAGE_PREFIX}${folderFile}`);
+            keys.push(`${SAVED_SECTIONS_STORAGE_PREFIX}${folderFile.replace(/\s+/g, '_')}`);
+        }
+        keys.push(`${SAVED_SECTIONS_STORAGE_PREFIX}${normTitle}::${numBars}b_${numParts}p`);
+        return [...new Set(keys)];
+    }
+
+    function getActiveScoreStorageKey() {
+        const keys = getAllCandidateStorageKeysForCurrentScore();
+        return keys[0] || null;
     }
 
     /**
@@ -3551,16 +3554,16 @@
 
     function loadSavedSectionsForCurrentScore() {
         state.savedSections = [];
-        const key = getActiveScoreStorageKey();
-        if (!key) {
+        const candidateKeys = getAllCandidateStorageKeysForCurrentScore();
+        if (!candidateKeys.length) {
             renderSavedSectionsUI();
             return;
         }
         try {
-            let raw = window.localStorage.getItem(key);
-            const legacyKey = getLegacyScoreStorageKey();
-            if (!raw && legacyKey && legacyKey !== key) {
-                raw = window.localStorage.getItem(legacyKey);
+            let raw = null;
+            for (const k of candidateKeys) {
+                raw = window.localStorage.getItem(k);
+                if (raw) break;
             }
             if (raw) {
                 const parsed = JSON.parse(raw);
@@ -3579,13 +3582,18 @@
     }
 
     function persistSavedSectionsForCurrentScore() {
-        const key = getActiveScoreStorageKey();
-        if (!key) return;
+        const candidateKeys = getAllCandidateStorageKeysForCurrentScore();
+        if (!candidateKeys.length) return;
+        const primaryKey = candidateKeys[0];
         try {
+            // Always remove any legacy/secondary keys so deleted sections can never resurrect on reload
+            for (let i = 1; i < candidateKeys.length; i++) {
+                window.localStorage.removeItem(candidateKeys[i]);
+            }
             if (!state.savedSections.length) {
-                window.localStorage.removeItem(key);
+                window.localStorage.removeItem(primaryKey);
             } else {
-                window.localStorage.setItem(key, JSON.stringify(state.savedSections));
+                window.localStorage.setItem(primaryKey, JSON.stringify(state.savedSections));
             }
         } catch (err) {
             console.warn('[PYP] Could not save sections to localStorage:', err);
@@ -3673,6 +3681,8 @@
         const idx = state.savedSections.findIndex((s) => s.id === sectionId);
         if (idx === -1) return;
         const [removed] = state.savedSections.splice(idx, 1);
+        state.pendingUrlMarks = null;
+        clearSharedUrlHash();
         persistSavedSectionsForCurrentScore();
         renderSavedSectionsUI();
         toast(`Removed saved section: ${removed.label}`, 'info', 2200);
@@ -3682,6 +3692,8 @@
         if (!state.savedSections.length) return;
         const count = state.savedSections.length;
         state.savedSections = [];
+        state.pendingUrlMarks = null;
+        clearSharedUrlHash();
         persistSavedSectionsForCurrentScore();
         renderSavedSectionsUI();
         toast(`Cleared all ${count} saved section${count === 1 ? '' : 's'} for this score`, 'info', 2600);
