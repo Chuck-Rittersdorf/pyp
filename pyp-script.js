@@ -1069,8 +1069,50 @@
         document.addEventListener('visibilitychange', () => {
             if (!document.hidden && state.isPlaying) {
                 keepAudioContextAlive(false);
+                // Re-anchor frame timer and snap visual cursor/camera to live transport position upon returning to tab
+                state.lastFrameTime = performance.now();
+                const audibleTicks = getAudibleTransportTicks();
+                state.currentTicks = audibleTicks;
+                state.smoothTicks = audibleTicks;
+                state.smoothedTickDrift = 0;
+                const targetStep = getStepIndexAtTicks(audibleTicks);
+                moveCursorToStep(targetStep);
+                updateCameraForTicks(audibleTicks, 0, true);
+                updateTimelineReadout(audibleTicks);
             }
         });
+
+        // Background-tab transport watchdog: ensures A-B loops, Melisma Trainer, mid-score tempo changes,
+        // and end-of-piece stopping continue working even when requestAnimationFrame is paused in a background tab or locked screen
+        if (!state.bgLoopWatchdogId) {
+            state.bgLoopWatchdogId = window.setInterval(() => {
+                if (!state.isPlaying || !document.hidden) return;
+                const audibleTicks = getAudibleTransportTicks();
+
+                if (state.loopEnabled && state.barData.length > 0) {
+                    const { startTicks, endTicks } = getLoopBoundsTicks();
+                    if (audibleTicks >= endTicks - 2) {
+                        if (state.melismaTrainerEnabled) {
+                            advanceMelismaTrainerOnLoopWrap();
+                        }
+                        jumpTransportWhilePlaying(startTicks);
+                        return;
+                    }
+                }
+
+                if (audibleTicks >= state.totalMusicalTicks) {
+                    stopAtEndOfPiece();
+                    return;
+                }
+
+                const currentBar = getBarObjAtTicks(audibleTicks);
+                if (currentBar && currentBar.bpm !== state.activeBarBaseBpm) {
+                    state.activeBarBaseBpm = currentBar.bpm;
+                    Tone.Transport.bpm.value = getEffectiveBpm();
+                    updateTempoReadoutUI();
+                }
+            }, 75);
+        }
 
         window.addEventListener('focus', () => {
             if (state.isPlaying) {
@@ -5249,11 +5291,18 @@
             const { ticksToSec: rawTicksToSec } = buildTickToSecondsConverterAt100PercentTempo();
             const { slices, totalRenderedSec, skippedBarsCount, countInClickEvents } = buildMp3TimelineSlicesForPart(targetPartId, rawTicksToSec);
             const totalScoreSec = Math.max(1.0, totalRenderedSec) + 1.4;
-            const sampleRate = 44100;
-            const totalFrames = Math.max(sampleRate, Math.ceil(totalScoreSec * sampleRate));
-
             const OfflineCtx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
-            const offlineCtx = new OfflineCtx(2, totalFrames, sampleRate);
+            let sampleRate = 44100;
+            let totalFrames = Math.max(sampleRate, Math.ceil(totalScoreSec * sampleRate));
+            let offlineCtx;
+            try {
+                offlineCtx = new OfflineCtx(2, totalFrames, sampleRate);
+            } catch (_) {
+                // Fallback to 22.05 kHz on low-memory mobile devices for very long movements
+                sampleRate = 22050;
+                totalFrames = Math.max(sampleRate, Math.ceil(totalScoreSec * sampleRate));
+                offlineCtx = new OfflineCtx(2, totalFrames, sampleRate);
+            }
 
             // Master bus compressor & limiter protection matching live engine
             const masterCompressor = offlineCtx.createDynamicsCompressor();
@@ -6049,6 +6098,13 @@
     // ===========================================
 
     async function loadMusicXMLContent(content, fallbackTitle = 'Loaded Score') {
+        const loadGen = (state.loadGenerationId = (state.loadGenerationId || 0) + 1);
+
+        // Cancel any active background MP3 export cleanly before switching scores
+        if (state.isExportingMp3) {
+            confirmCancelActiveMp3Export();
+        }
+
         // Stop any existing playback cleanly
         if (state.isPlaying) {
             pausePlayback(false);
@@ -6121,6 +6177,9 @@
             });
 
             await osmd.load(content);
+            if (loadGen !== state.loadGenerationId) {
+                return; // A newer score load or Home reset was triggered while parsing
+            }
             if (osmd.EngravingRules) {
                 osmd.EngravingRules.RenderMeasureNumbers = false;
             }
@@ -7962,6 +8021,12 @@
     }
 
     function resetAppToHome() {
+        state.loadGenerationId = (state.loadGenerationId || 0) + 1;
+        if (state.isExportingMp3) {
+            confirmCancelActiveMp3Export();
+        }
+        closeCancelMp3ConfirmModal();
+        closeImportMarksConflictModal();
         if (state.auditionRestoreTimer) {
             window.clearTimeout(state.auditionRestoreTimer);
             state.auditionRestoreTimer = null;
