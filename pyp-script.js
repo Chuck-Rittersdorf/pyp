@@ -456,7 +456,10 @@
     }
 
     function getEffectiveOsmdZoom() {
-        return state.zoom * CONFIG.BASE_OSMD_ZOOM;
+        const isMobile = window.innerWidth <= 768;
+        const isFirefoxMobile = isMobile && /Firefox/i.test(navigator.userAgent || '');
+        const baseZoom = isFirefoxMobile ? 0.60 : CONFIG.BASE_OSMD_ZOOM;
+        return state.zoom * baseZoom;
     }
 
     // ===========================================
@@ -8994,27 +8997,27 @@
             });
         }
 
-        // Keep --app-height synced with the actual visible viewport (visualViewport)
+        // Keep --app-height synced only on DuckDuckGo mobile browser (standard browsers like Chrome & Firefox use native 100dvh)
         if (/DuckDuckGo/i.test(navigator.userAgent || '')) {
             document.body.classList.add('ddg-mobile-browser');
-        }
-        const syncVisualViewportHeight = () => {
-            const candidates = [
-                window.innerHeight,
-                window.visualViewport ? window.visualViewport.height : 0,
-                document.documentElement ? document.documentElement.clientHeight : 0,
-            ].filter((h) => typeof h === 'number' && h > 100);
-            if (candidates.length > 0) {
-                const visibleH = Math.floor(Math.min(...candidates));
-                document.documentElement.style.setProperty('--app-height', `${visibleH}px`);
+            const syncVisualViewportHeight = () => {
+                const candidates = [
+                    window.innerHeight,
+                    window.visualViewport ? window.visualViewport.height : 0,
+                    document.documentElement ? document.documentElement.clientHeight : 0,
+                ].filter((h) => typeof h === 'number' && h > 100);
+                if (candidates.length > 0) {
+                    const visibleH = Math.floor(Math.min(...candidates));
+                    document.documentElement.style.setProperty('--app-height', `${visibleH}px`);
+                }
+            };
+            syncVisualViewportHeight();
+            window.addEventListener('resize', syncVisualViewportHeight);
+            window.addEventListener('orientationchange', syncVisualViewportHeight);
+            if (window.visualViewport) {
+                window.visualViewport.addEventListener('resize', syncVisualViewportHeight);
+                window.visualViewport.addEventListener('scroll', syncVisualViewportHeight);
             }
-        };
-        syncVisualViewportHeight();
-        window.addEventListener('resize', syncVisualViewportHeight);
-        window.addEventListener('orientationchange', syncVisualViewportHeight);
-        if (window.visualViewport) {
-            window.visualViewport.addEventListener('resize', syncVisualViewportHeight);
-            window.visualViewport.addEventListener('scroll', syncVisualViewportHeight);
         }
 
         // Responsive Window Resize (Debounced: re-align bar ticks, update Continuous View centering, or re-render Page View)

@@ -55,14 +55,20 @@ body {
     padding: 0;
     height: 100%;
     height: 100dvh;
-    height: var(--app-height, 100dvh);
-    max-height: var(--app-height, 100dvh);
     width: 100%;
     overflow: hidden;
     font-family: var(--font-sans);
     background-color: var(--bg-workspace);
     color: var(--text-primary);
     -webkit-font-smoothing: antialiased;
+    -webkit-text-size-adjust: 100%;
+    -moz-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+}
+
+body.ddg-mobile-browser {
+    height: var(--app-height, 100dvh);
+    max-height: var(--app-height, 100dvh);
 }
 
 body {
@@ -428,17 +434,29 @@ select {
 
 /* Loop Inline Inputs */
 .loop-control-group {
-    display: flex;
+    display: inline-flex;
     align-items: center;
-    flex-wrap: wrap;
-    max-width: 100%;
     gap: 4px;
+}
+
+.loop-range-row {
+    order: 4;
+    flex: 0 0 100%;
+    width: 100%;
+    display: flex;
+    justify-content: center;
+    padding-top: 2px;
+}
+
+.loop-range-row[hidden] {
+    display: none !important;
 }
 
 .loop-range-inputs {
     display: inline-flex;
     align-items: center;
     flex-wrap: wrap;
+    justify-content: center;
     max-width: 100%;
     gap: 4px;
     padding: 2px 8px;
@@ -1021,9 +1039,9 @@ body.viewport-fullscreen .viewport-floating-hud {
     cursor: pointer;
 }
 
-.score-display-box > div[id^="osmdSvgPage"],
-.osmd-score-inner > div[id^="osmdCanvasPage"],
-.osmd-score-inner > div[id^="osmdSvgPage"] {
+.score-display-box>div[id^="osmdSvgPage"],
+.osmd-score-inner>div[id^="osmdCanvasPage"],
+.osmd-score-inner>div[id^="osmdSvgPage"] {
     position: relative;
     z-index: 1;
     display: inline-block;
@@ -2324,9 +2342,9 @@ kbd {
     box-shadow: 0 0 0 9999px rgba(15, 23, 42, 0.58), 0 0 0 3px #0288D1, 0 0 20px rgba(2, 136, 209, 0.55);
     pointer-events: none;
     transition: top 0.24s cubic-bezier(0.22, 1, 0.36, 1),
-                left 0.24s cubic-bezier(0.22, 1, 0.36, 1),
-                width 0.24s cubic-bezier(0.22, 1, 0.36, 1),
-                height 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+        left 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+        width 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+        height 0.24s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .tour-popover {
@@ -2340,7 +2358,7 @@ kbd {
     padding: 15px 16px 14px;
     z-index: 202;
     transition: top 0.24s cubic-bezier(0.22, 1, 0.36, 1),
-                left 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+        left 0.24s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .tour-arrow {
@@ -2364,13 +2382,27 @@ kbd {
 }
 
 @keyframes tour-bounce-up {
-    0%, 100% { transform: translateY(0); }
-    50% { transform: translateY(-5px); }
+
+    0%,
+    100% {
+        transform: translateY(0);
+    }
+
+    50% {
+        transform: translateY(-5px);
+    }
 }
 
 @keyframes tour-bounce-down {
-    0%, 100% { transform: rotate(180deg) translateY(0); }
-    50% { transform: rotate(180deg) translateY(-5px); }
+
+    0%,
+    100% {
+        transform: rotate(180deg) translateY(0);
+    }
+
+    50% {
+        transform: rotate(180deg) translateY(-5px);
+    }
 }
 
 .tour-popover-header {
@@ -2491,9 +2523,19 @@ kbd {
 }
 
 @keyframes tour-swipe-oscillate {
-    0%, 100% { transform: translate(-50%, 0); }
-    25% { transform: translate(calc(-50% - 14px), 0); }
-    75% { transform: translate(calc(-50% + 14px), 0); }
+
+    0%,
+    100% {
+        transform: translate(-50%, 0);
+    }
+
+    25% {
+        transform: translate(calc(-50% - 14px), 0);
+    }
+
+    75% {
+        transform: translate(calc(-50% + 14px), 0);
+    }
 }
 
 /* ===========================================
@@ -2501,6 +2543,7 @@ kbd {
    =========================================== */
 
 @media (max-width: 1024px) {
+
     .brand-subtitle,
     .score-title-chip {
         display: none;
@@ -2519,16 +2562,40 @@ kbd {
 }
 
 @media (max-width: 768px) {
+
     /* Compact Top Toolbar on mobile to maximize vertical room for the score viewport */
     .top-toolbar {
         min-height: 34px;
-        padding: 3px 6px;
-        gap: 3px 5px;
+        padding: 3px 5px;
+        gap: 2px 4px;
         justify-content: space-between;
     }
 
     .toolbar-group {
-        gap: 3px;
+        gap: 2px;
+    }
+
+    .toolbar-left {
+        order: 1;
+        flex: 0 1 auto;
+    }
+
+    .toolbar-center {
+        order: 1;
+        flex: 0 0 auto;
+        flex-wrap: nowrap;
+    }
+
+    .loop-range-row {
+        order: 2;
+        padding-top: 1px;
+    }
+
+    .toolbar-right {
+        order: 3;
+        flex: 0 0 100%;
+        width: 100%;
+        justify-content: space-between;
     }
 
     .toolbar-divider,
@@ -2537,17 +2604,17 @@ kbd {
     }
 
     .brand-lockup {
-        padding: 2px 4px;
-        margin: -2px -4px;
+        padding: 2px 3px;
+        margin: -2px -3px;
     }
 
     .brand-badge {
-        font-size: 15px;
+        font-size: 14px;
     }
 
     #loadScoreButton {
-        width: 26px;
-        height: 26px;
+        width: 24px;
+        height: 24px;
         padding: 0;
         justify-content: center;
     }
@@ -2557,41 +2624,41 @@ kbd {
     }
 
     #loadScoreButton svg {
-        width: 14px;
-        height: 14px;
+        width: 13px;
+        height: 13px;
     }
 
     .scores-folder-select {
-        max-width: 104px;
-        height: 25px;
-        font-size: 11px;
-        padding: 0 18px 0 6px;
+        max-width: 92px;
+        height: 24px;
+        font-size: 10.5px;
+        padding: 0 16px 0 5px;
     }
 
     .icon-btn {
-        width: 25px;
-        height: 25px;
+        width: 24px;
+        height: 24px;
     }
 
     .icon-btn svg {
-        width: 14px;
-        height: 14px;
+        width: 13.5px;
+        height: 13.5px;
     }
 
     .icon-btn-sm,
     .icon-btn-xs {
-        width: 23px;
-        height: 23px;
+        width: 22px;
+        height: 22px;
     }
 
     .play-pause-btn {
-        width: 30px;
-        height: 26px;
+        width: 28px;
+        height: 24px;
     }
 
     .play-pause-btn svg {
-        width: 15px;
-        height: 15px;
+        width: 14px;
+        height: 14px;
     }
 
     .loop-control-group {
@@ -2657,31 +2724,46 @@ kbd {
         border-radius: 7px;
     }
 
-    /* Hide keyboard shortcuts on the mobile welcome screen and expand the visible scores list */
+    /* Hide keyboard shortcuts on the mobile welcome screen and fit the entire welcome card inside the viewport without scrolling */
     .quick-tips {
         display: none !important;
     }
 
     .empty-state {
-        padding: 10px 8px;
+        height: 100%;
+        min-height: 0;
+        padding: 6px;
     }
 
     .empty-state-card {
-        padding: 16px 14px;
+        display: flex;
+        flex-direction: column;
+        height: 100%;
+        max-height: 100%;
+        padding: 10px 12px;
+        margin: 0;
+        overflow: hidden;
     }
 
     .empty-state-split {
+        flex: 1 1 auto;
+        min-height: 0;
         display: flex;
         flex-direction: column;
-        gap: 12px;
+        gap: 8px;
     }
 
     .empty-state-right {
         order: 1;
+        flex: 1 1 auto;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
     }
 
     .empty-state-left {
         order: 2;
+        flex-shrink: 0;
         padding: 0;
     }
 
@@ -2690,33 +2772,48 @@ kbd {
         display: none;
     }
 
-    .empty-state-icon {
-        width: 50px;
-        height: 50px;
-        margin-bottom: 10px;
-    }
-
-    .empty-state-icon svg {
-        width: 34px;
-        height: 34px;
-    }
-
-    .empty-state-card p {
-        margin: 0 0 12px;
-        font-size: 12.5px;
-    }
-
     .scores-folder-section {
-        margin: 0 0 12px;
-        padding: 10px 11px;
+        flex: 1 1 auto;
+        min-height: 0;
+        margin: 0;
+        padding: 8px 10px;
+    }
+
+    .scores-folder-heading {
+        margin-bottom: 5px;
+        font-size: 10.5px;
     }
 
     .scores-folder-list {
-        max-height: min(340px, 44vh);
+        flex: 1 1 auto;
+        min-height: 0;
+        max-height: none;
+        gap: 4px;
+    }
+
+    .score-subfolder-group {
+        padding: 5px 6px;
+        gap: 4px;
+    }
+
+    .score-subfolder-title {
+        font-size: 11px;
+    }
+
+    .score-folder-item-btn {
+        padding: 6px 9px;
+        font-size: 12px;
     }
 
     .empty-state-actions {
         margin-bottom: 0;
+        gap: 8px;
+    }
+
+    .cta-btn {
+        height: 34px;
+        padding: 0 13px;
+        font-size: 12.5px;
     }
 
     .viewport-floating-hud {

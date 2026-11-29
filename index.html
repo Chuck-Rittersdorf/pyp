@@ -3,7 +3,7 @@
 
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>PYP — Prepare Your Part</title>
     <link rel="stylesheet" href="style.css">
 
@@ -78,7 +78,7 @@
 
             <div class="toolbar-divider"></div>
 
-            <!-- Loop Toggle + Inline Range -->
+            <!-- Loop Toggle -->
             <div class="loop-control-group">
                 <button class="icon-btn toggle-btn" id="loopToggleButton" title="Toggle Bar Loop (L)" disabled aria-pressed="false" aria-label="Loop bars">
                     <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -88,19 +88,6 @@
                         <path d="M21 13v2a4 4 0 0 1-4 4H3"></path>
                     </svg>
                 </button>
-                <div class="loop-range-inputs" id="loopRangeInputs" hidden>
-                    <label class="loop-input-wrap" title="Loop Start Bar">
-                        <span>Bars</span>
-                        <input type="number" id="loopStartInput" min="1" value="1" aria-label="Loop start bar">
-                    </label>
-                    <span class="loop-dash">–</span>
-                    <label class="loop-input-wrap" title="Loop End Bar">
-                        <input type="number" id="loopEndInput" min="1" value="4" aria-label="Loop end bar">
-                    </label>
-                    <button type="button" class="loop-pick-score-btn" id="loopPickScoreBtn" title="Tap two notes or bars on the score to set A–B loop (or Shift+Click / Long-Press on score)">Pick A–B</button>
-                    <button type="button" class="loop-pick-score-btn loop-trainer-btn" id="melismaTrainerBtn" title="Melisma Trainer: start at 50% tempo, auto +5% each repeat up to 110%, then reset to main tempo" aria-pressed="false">50→110%</button>
-                    <button type="button" class="loop-pick-score-btn loop-save-mark-btn" id="saveSectionMarkBtn" title="Save current A–B loop as a saved section for this score">★ Save</button>
-                </div>
             </div>
 
             <!-- Metronome Toggle -->
@@ -111,6 +98,23 @@
                     <circle cx="15.5" cy="9.5" r="1.5" fill="currentColor" stroke="none"></circle>
                 </svg>
             </button>
+        </div>
+
+        <!-- Loop Range Controls (appears on the next line ONLY when the Loop button is active, keeping all basic controls on the top line) -->
+        <div class="loop-range-row" id="loopRangeInputs" hidden>
+            <div class="loop-range-inputs">
+                <label class="loop-input-wrap" title="Loop Start Bar">
+                    <span>Bars</span>
+                    <input type="number" id="loopStartInput" min="1" value="1" aria-label="Loop start bar">
+                </label>
+                <span class="loop-dash">–</span>
+                <label class="loop-input-wrap" title="Loop End Bar">
+                    <input type="number" id="loopEndInput" min="1" value="4" aria-label="Loop end bar">
+                </label>
+                <button type="button" class="loop-pick-score-btn" id="loopPickScoreBtn" title="Tap two notes or bars on the score to set A–B loop (or Shift+Click / Long-Press on score)">Pick A–B</button>
+                <button type="button" class="loop-pick-score-btn loop-trainer-btn" id="melismaTrainerBtn" title="Melisma Trainer: start at 50% tempo, auto +5% each repeat up to 110%, then reset to main tempo" aria-pressed="false">50→110%</button>
+                <button type="button" class="loop-pick-score-btn loop-save-mark-btn" id="saveSectionMarkBtn" title="Save current A–B loop as a saved section for this score">★ Save</button>
+            </div>
         </div>
 
         <!-- Right: View, Zoom, Pitch & Help -->
