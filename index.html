@@ -99,7 +99,7 @@
                     </label>
                     <button type="button" class="loop-pick-score-btn" id="loopPickScoreBtn" title="Tap two notes or bars on the score to set A–B loop (or Shift+Click / Long-Press on score)">Pick A–B</button>
                     <button type="button" class="loop-pick-score-btn loop-trainer-btn" id="melismaTrainerBtn" title="Melisma Trainer: start at 50% tempo, auto +5% each repeat up to 110%, then reset to main tempo" aria-pressed="false">50→110%</button>
-                    <button type="button" class="loop-pick-score-btn loop-save-mark-btn" id="saveSectionMarkBtn" title="Save current A–B loop as a difficult section for this score">★ Save</button>
+                    <button type="button" class="loop-pick-score-btn loop-save-mark-btn" id="saveSectionMarkBtn" title="Save current A–B loop as a saved section for this score">★ Save</button>
                 </div>
             </div>
 
@@ -244,6 +244,13 @@
             <button type="button" class="loop-pick-cancel-btn" id="loopPickCancelBtn" aria-label="Cancel loop selection">Cancel</button>
         </div>
 
+        <!-- Floating Active Loop Indicator & Quick-Exit Pill (shown whenever an A-B loop or saved section is looping) -->
+        <div class="active-loop-banner" id="activeLoopBanner" hidden>
+            <span class="active-loop-banner-text" id="activeLoopBannerText">Looping Bars 1–4</span>
+            <span class="active-loop-banner-hint">Click score or</span>
+            <button type="button" class="active-loop-exit-btn" id="activeLoopExitBtn" title="Exit active loop (or click anywhere on the score / press Esc)">Exit Loop ×</button>
+        </div>
+
         <!-- Floating Viewport Quick-Controls (Score Full Screen toggle + Play/Pause while in Score Full Screen) -->
         <div class="viewport-floating-hud" id="viewportFloatingHud" hidden>
             <button type="button" class="vp-hud-btn vp-hud-play" id="viewportFloatingPlayBtn" title="Play / Pause (Space)" aria-label="Play or pause" hidden>
@@ -284,11 +291,11 @@
         </div>
     </main>
 
-    <!-- Bottom Dock: Bar Timeline + Saved Difficult Sections + Audio Controls + Collapsible Part Mixer -->
+    <!-- Bottom Dock: Bar Timeline + Saved Sections + Audio Controls + Collapsible Part Mixer -->
     <footer class="bottom-dock" id="bottomDock">
-        <!-- Saved Difficult Sections Bar (auto-shown when score has saved sections) -->
+        <!-- Saved Sections Bar (auto-shown when score has saved sections) -->
         <div class="saved-sections-row" id="savedSectionsRow" hidden>
-            <span class="saved-sections-label" title="Saved difficult sections for this score (stored in your browser)">★ Difficult Sections:</span>
+            <span class="saved-sections-label" title="Saved sections for this score (stored in your browser)">★ Saved Sections:</span>
             <div class="saved-sections-list" id="savedSectionsList" role="list"></div>
             <div class="saved-sections-actions">
                 <button type="button" class="saved-sections-action-btn" id="shareSavedSectionsBtn" title="Copy a shareable link with these marked sections">Share Link</button>

@@ -748,6 +748,58 @@ select {
     background: rgba(255, 255, 255, 0.28);
 }
 
+/* Floating Active Loop Pill with One-Click Exit */
+.active-loop-banner {
+    position: absolute;
+    top: 10px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 28;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 8px 4px 12px;
+    border-radius: var(--radius-pill);
+    background: rgba(240, 253, 250, 0.96);
+    border: 1.5px solid var(--loop-color);
+    color: #0F766E;
+    font-size: 12px;
+    font-weight: 700;
+    box-shadow: 0 3px 12px rgba(13, 148, 136, 0.22);
+    white-space: nowrap;
+    max-width: calc(100% - 24px);
+}
+
+.active-loop-banner[hidden] {
+    display: none !important;
+}
+
+.active-loop-banner-hint {
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--text-secondary);
+}
+
+.active-loop-exit-btn {
+    height: 21px;
+    padding: 0 8px;
+    border-radius: var(--radius-pill);
+    border: 1px solid rgba(13, 148, 136, 0.45);
+    background: var(--loop-color);
+    color: #FFFFFF;
+    font-family: var(--font-sans);
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.active-loop-exit-btn:hover {
+    background: #0F766E;
+    border-color: #115E59;
+}
+
 /* Segmented Controls (View Mode & Pitch) */
 .segmented-control {
     display: inline-flex;
@@ -2668,6 +2720,23 @@ kbd {
         height: 19px;
         padding: 0 5px;
         font-size: 9.5px;
+    }
+
+    .active-loop-banner {
+        top: 6px;
+        padding: 3px 6px 3px 10px;
+        font-size: 10.5px;
+        gap: 6px;
+    }
+
+    .active-loop-banner-hint {
+        display: none;
+    }
+
+    .active-loop-exit-btn {
+        height: 18px;
+        padding: 0 6px;
+        font-size: 10px;
     }
 
     .timeline-row {

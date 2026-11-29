@@ -122,6 +122,9 @@
         loopPickBanner: document.getElementById('loopPickBanner'),
         loopPickBannerText: document.getElementById('loopPickBannerText'),
         loopPickCancelBtn: document.getElementById('loopPickCancelBtn'),
+        activeLoopBanner: document.getElementById('activeLoopBanner'),
+        activeLoopBannerText: document.getElementById('activeLoopBannerText'),
+        activeLoopExitBtn: document.getElementById('activeLoopExitBtn'),
         loopTrackHighlight: document.getElementById('loopTrackHighlight'),
         metronomeToggleButton: document.getElementById('metronomeToggleButton'),
 
@@ -3397,6 +3400,39 @@
         updateLoopTrackHighlight();
         updateStaffBarNumberLoopMarkers();
         renderSavedSectionsUI();
+        syncActiveLoopBannerUI();
+    }
+
+    function syncActiveLoopBannerUI() {
+        if (!dom.activeLoopBanner || !dom.activeLoopBannerText) return;
+        if (!state.scoreLoaded || !state.loopEnabled || state.loopPickMode) {
+            dom.activeLoopBanner.hidden = true;
+            return;
+        }
+        const isNotePrecise = typeof state.loopCustomStartTicks === 'number' && typeof state.loopCustomEndTicks === 'number';
+        const baseRange = state.loopStartBar === state.loopEndBar
+            ? `Bar ${state.loopStartBar}`
+            : `Bars ${state.loopStartBar}–${state.loopEndBar}`;
+        dom.activeLoopBannerText.textContent = isNotePrecise
+            ? `Looping ${baseRange} (Notes)`
+            : `Looping ${baseRange}`;
+        dom.activeLoopBanner.hidden = false;
+    }
+
+    function exitActiveLoop({ showToast = true } = {}) {
+        if (!state.loopEnabled) return;
+        if (state.melismaTrainerEnabled) {
+            toggleMelismaTrainer(false);
+        }
+        state.loopEnabled = false;
+        state.loopCustomStartTicks = null;
+        state.loopCustomEndTicks = null;
+        clearLoopNoteAnchorHighlights();
+        cancelLoopPickMode();
+        syncLoopInputsUI();
+        if (showToast) {
+            toast('Loop OFF');
+        }
     }
 
     // ===========================================
@@ -3492,13 +3528,25 @@
         state.savedSections.sort((a, b) => (a.startTicks - b.startTicks) || (a.endTicks - b.endTicks));
         persistSavedSectionsForCurrentScore();
         renderSavedSectionsUI();
-        toast(`Saved difficult section: ${label}`, 'success', 2600);
+        toast(`Saved section: ${label}`, 'success', 2600);
     }
 
     function activateSavedSection(sectionId) {
         if (!state.scoreLoaded || !state.barData.length) return;
         const entry = state.savedSections.find((s) => s.id === sectionId);
         if (!entry) return;
+
+        // If this saved section is already actively looping, clicking it again toggles the loop OFF!
+        if (state.loopEnabled) {
+            const currBounds = getLoopBoundsTicks();
+            const isAlreadyActive =
+                Math.abs(currBounds.startTicks - entry.startTicks) <= 6 &&
+                Math.abs(currBounds.endTicks - entry.endTicks) <= 6;
+            if (isAlreadyActive) {
+                exitActiveLoop({ showToast: true });
+                return;
+            }
+        }
 
         state.loopStartBar = Math.max(1, Math.min(state.barData.length, entry.startBar));
         state.loopEndBar = Math.max(state.loopStartBar, Math.min(state.barData.length, entry.endBar));
@@ -3571,8 +3619,10 @@
             const jumpBtn = document.createElement('button');
             jumpBtn.type = 'button';
             jumpBtn.className = 'saved-section-jump-btn';
-            jumpBtn.textContent = sec.label;
-            jumpBtn.title = `Jump to and loop ${sec.label}`;
+            jumpBtn.textContent = isActive ? `🔁 ${sec.label}` : sec.label;
+            jumpBtn.title = isActive
+                ? `Currently looping ${sec.label} — click to exit loop`
+                : `Click to jump to and loop ${sec.label}`;
             jumpBtn.addEventListener('click', () => {
                 activateSavedSection(sec.id);
             });
@@ -3906,6 +3956,7 @@
         }
         updateStaffBarNumberLoopMarkers();
         refreshLoopNoteAnchorHighlights();
+        syncActiveLoopBannerUI();
     }
 
     function clearLoopNoteAnchorHighlights() {
@@ -8016,6 +8067,13 @@
             });
         }
 
+        if (dom.activeLoopExitBtn) {
+            dom.activeLoopExitBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                exitActiveLoop({ showToast: true });
+            });
+        }
+
         const handleLoopRangeChange = () => {
             const maxBar = Math.max(1, state.barData.length);
             let s = parseInt(dom.loopStartInput.value, 10) || 1;
@@ -8808,6 +8866,9 @@
                     if (state.loopPickMode) {
                         e.preventDefault();
                         cancelLoopPickMode();
+                    } else if (state.loopEnabled) {
+                        e.preventDefault();
+                        exitActiveLoop({ showToast: true });
                     } else if (state.viewportFullscreen) {
                         e.preventDefault();
                         toggleViewportFullscreen(false);
