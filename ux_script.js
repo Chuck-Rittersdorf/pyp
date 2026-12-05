@@ -63,15 +63,86 @@
                 }
             });
 
-            window.addEventListener('drop', (e) => {
+            const readEntryFiles = (entry, rootFolder = '') => {
+                return new Promise((resolve) => {
+                    if (!entry) {
+                        resolve([]);
+                        return;
+                    }
+                    if (entry.isFile) {
+                        entry.file((file) => {
+                            const relPath = rootFolder
+                                ? `${rootFolder}/${file.name}`
+                                : (entry.fullPath ? entry.fullPath.replace(/^\/+/, '') : file.name);
+                            resolve([{ file, relPath, folderName: rootFolder.split('/')[0] || '' }]);
+                        }, () => resolve([]));
+                        return;
+                    }
+                    if (entry.isDirectory) {
+                        const dirReader = entry.createReader();
+                        const allChildren = [];
+                        const nextFolder = rootFolder ? `${rootFolder}/${entry.name}` : entry.name;
+                        const readBatch = () => {
+                            dirReader.readEntries(async (batch) => {
+                                if (!batch || batch.length === 0) {
+                                    const nested = [];
+                                    for (const child of allChildren) {
+                                        const subFiles = await readEntryFiles(child, nextFolder);
+                                        nested.push(...subFiles);
+                                    }
+                                    resolve(nested);
+                                } else {
+                                    allChildren.push(...batch);
+                                    readBatch();
+                                }
+                            }, () => resolve([]));
+                        };
+                        readBatch();
+                        return;
+                    }
+                    resolve([]);
+                });
+            };
+
+            window.addEventListener('drop', async (e) => {
                 if (!isFileDrag(e)) return;
                 e.preventDefault();
                 dragCounter = 0;
                 overlay.hidden = true;
 
-                const file = e.dataTransfer.files && e.dataTransfer.files[0];
-                if (file && typeof onFileDropped === 'function') {
-                    onFileDropped(file);
+                if (typeof onFileDropped !== 'function') return;
+
+                // Support dropping folders or multiple files via webkitGetAsEntry when available
+                const dtItems = e.dataTransfer.items ? Array.from(e.dataTransfer.items) : [];
+                const entries = dtItems
+                    .filter((item) => item.kind === 'file' && typeof item.webkitGetAsEntry === 'function')
+                    .map((item) => item.webkitGetAsEntry())
+                    .filter(Boolean);
+
+                if (entries.length > 0 && (entries.length > 1 || entries.some((en) => en.isDirectory))) {
+                    const collected = [];
+                    let droppedFolder = false;
+                    for (const entry of entries) {
+                        if (entry.isDirectory) droppedFolder = true;
+                        const items = await readEntryFiles(entry, '');
+                        collected.push(...items);
+                    }
+                    if (collected.length > 0) {
+                        onFileDropped(collected, { isBatch: true, isFolder: droppedFolder });
+                        return;
+                    }
+                }
+
+                const files = e.dataTransfer.files ? Array.from(e.dataTransfer.files) : [];
+                if (files.length > 1) {
+                    const collected = files.map((file) => ({
+                        file,
+                        relPath: file.webkitRelativePath || file.name,
+                        folderName: '',
+                    }));
+                    onFileDropped(collected, { isBatch: true, isFolder: false });
+                } else if (files.length === 1) {
+                    onFileDropped(files[0], { isBatch: false, isFolder: false });
                 }
             });
         }

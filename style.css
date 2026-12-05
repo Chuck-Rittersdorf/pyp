@@ -288,6 +288,106 @@ select {
     white-space: nowrap;
 }
 
+/* User Uploaded Folder Playlist Groups */
+.user-playlist-group {
+    background: var(--accent-soft);
+    border-color: rgba(2, 119, 189, 0.30);
+}
+
+.user-playlist-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+}
+
+.user-playlist-title-left {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    flex: 1 1 auto;
+}
+
+.user-playlist-title-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.user-playlist-count {
+    flex-shrink: 0;
+    padding: 1px 6px;
+    border-radius: var(--radius-pill);
+    background: rgba(2, 119, 189, 0.14);
+    color: var(--accent);
+    font-size: 10px;
+    font-weight: 700;
+}
+
+.user-playlist-clear-btn {
+    flex-shrink: 0;
+    border: 1px solid rgba(2, 119, 189, 0.28);
+    background: var(--surface);
+    color: var(--text-secondary);
+    border-radius: 4px;
+    padding: 1px 6px;
+    font-size: 10.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.user-playlist-clear-btn:hover {
+    background: var(--mute-soft);
+    border-color: rgba(220, 38, 38, 0.45);
+    color: var(--mute-color);
+}
+
+.score-folder-item-row {
+    display: flex;
+    align-items: stretch;
+    gap: 4px;
+}
+
+.score-folder-item-row .score-folder-item-btn {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.score-folder-item-remove {
+    flex-shrink: 0;
+    width: 28px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text-muted);
+    font-size: 14px;
+    line-height: 1;
+    cursor: pointer;
+    transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.score-folder-item-remove:hover {
+    background: var(--mute-soft);
+    border-color: rgba(220, 38, 38, 0.45);
+    color: var(--mute-color);
+}
+
+.tool-btn-folder {
+    border-color: rgba(2, 119, 189, 0.35);
+    color: var(--accent);
+    background: var(--accent-soft);
+}
+
+.tool-btn-folder:hover:not(:disabled) {
+    background: rgba(2, 119, 189, 0.16);
+    border-color: var(--accent);
+}
+
 /* Buttons */
 .tool-btn {
     display: inline-flex;
@@ -2612,24 +2712,27 @@ kbd {
         font-size: 14px;
     }
 
-    #loadScoreButton {
+    #loadScoreButton,
+    #loadFolderButton {
         width: 24px;
         height: 24px;
         padding: 0;
         justify-content: center;
     }
 
-    #loadScoreButton .btn-label {
+    #loadScoreButton .btn-label,
+    #loadFolderButton .btn-label {
         display: none;
     }
 
-    #loadScoreButton svg {
+    #loadScoreButton svg,
+    #loadFolderButton svg {
         width: 13px;
         height: 13px;
     }
 
     .scores-folder-select {
-        max-width: 92px;
+        max-width: 78px;
         height: 24px;
         font-size: 10.5px;
         padding: 0 16px 0 5px;
@@ -2805,15 +2908,27 @@ kbd {
         font-size: 12px;
     }
 
+    .score-folder-item-remove {
+        width: 24px;
+        font-size: 13px;
+    }
+
+    .user-playlist-clear-btn {
+        font-size: 9.5px;
+        padding: 1px 5px;
+    }
+
     .empty-state-actions {
         margin-bottom: 0;
-        gap: 8px;
+        gap: 6px;
+        flex-wrap: wrap;
+        justify-content: center;
     }
 
     .cta-btn {
-        height: 34px;
-        padding: 0 13px;
-        font-size: 12.5px;
+        height: 32px;
+        padding: 0 10px;
+        font-size: 11.5px;
     }
 
     .viewport-floating-hud {

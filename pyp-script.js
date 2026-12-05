@@ -91,11 +91,13 @@
     const dom = {
         brandHomeBtn: document.getElementById('brandHomeBtn'),
         loadScoreButton: document.getElementById('loadScoreButton'),
+        loadFolderButton: document.getElementById('loadFolderButton'),
         scoresFolderSelect: document.getElementById('scoresFolderSelect'),
         welcomeOpenBtn: document.getElementById('welcomeOpenBtn'),
         loadDemoScoreBtn: document.getElementById('loadDemoScoreBtn'),
         loadDemoEnsembleBtn: document.getElementById('loadDemoEnsembleBtn'),
         fileInput: document.getElementById('fileInput'),
+        folderInput: document.getElementById('folderInput'),
         scoreDisplayArea: document.getElementById('scoreDisplayArea'),
         scoreTitleChip: document.getElementById('scoreTitleChip'),
         scoreTitleText: document.getElementById('scoreTitleText'),
@@ -185,6 +187,7 @@
         osmd: null,
         scoreLoaded: false,
         scoreTitle: '',
+        userPlaylistEntries: [], // Locally uploaded folder/files persisted in IndexedDB
         continuousScrollMode: true,
         zoom: 1.0,
         rawXmlPartMeta: {}, // { [partId]: { partName, partAbbrev, instrumentName, instrumentSound, midiProgram } }
@@ -4042,7 +4045,7 @@
 
         const params = new URLSearchParams();
         const folderVal = dom.scoresFolderSelect?.value || '';
-        if (folderVal) {
+        if (folderVal && !folderVal.startsWith(USER_PLAYLIST_PREFIX)) {
             params.set('score', folderVal);
         } else if (state.scoreTitle) {
             params.set('title', state.scoreTitle);
@@ -7083,6 +7086,323 @@
     }
 
     // ===========================================
+    // USER UPLOADED FOLDER PLAYLIST (INDEXEDDB)
+    // ===========================================
+
+    const USER_PLAYLIST_DB_NAME = 'pyp_user_playlists_v1';
+    const USER_PLAYLIST_STORE = 'scores';
+    const USER_PLAYLIST_PREFIX = 'user::';
+
+    function isSupportedScoreFileName(name) {
+        if (!name) return false;
+        const base = String(name).replace(/^.*[\\/]/, '');
+        if (!base || base.startsWith('.') || base.startsWith('._')) return false;
+        return /\.(xml|musicxml|mxl|mid|midi)$/i.test(base);
+    }
+
+    function sortUserPlaylistEntries(entries) {
+        return entries.sort((a, b) => {
+            const folderCmp = String(a.folderName || '').localeCompare(String(b.folderName || ''), undefined, {
+                numeric: true,
+                sensitivity: 'base',
+            });
+            if (folderCmp !== 0) return folderCmp;
+            return String(a.relPath || a.fileName || '').localeCompare(String(b.relPath || b.fileName || ''), undefined, {
+                numeric: true,
+                sensitivity: 'base',
+            });
+        });
+    }
+
+    function openUserPlaylistDB() {
+        return new Promise((resolve) => {
+            if (typeof window === 'undefined' || !window.indexedDB) {
+                resolve(null);
+                return;
+            }
+            try {
+                const req = window.indexedDB.open(USER_PLAYLIST_DB_NAME, 1);
+                req.onupgradeneeded = (e) => {
+                    const db = e.target.result;
+                    if (!db.objectStoreNames.contains(USER_PLAYLIST_STORE)) {
+                        db.createObjectStore(USER_PLAYLIST_STORE, { keyPath: 'id' });
+                    }
+                };
+                req.onsuccess = () => resolve(req.result);
+                req.onerror = () => {
+                    console.warn('[PYP] Could not open IndexedDB for user playlist:', req.error);
+                    resolve(null);
+                };
+            } catch (err) {
+                console.warn('[PYP] IndexedDB unavailable:', err);
+                resolve(null);
+            }
+        });
+    }
+
+    async function loadUserPlaylistFromDB() {
+        const db = await openUserPlaylistDB();
+        if (!db) return;
+        return new Promise((resolve) => {
+            try {
+                const tx = db.transaction(USER_PLAYLIST_STORE, 'readonly');
+                const store = tx.objectStore(USER_PLAYLIST_STORE);
+                const req = store.getAll();
+                req.onsuccess = () => {
+                    const items = Array.isArray(req.result) ? req.result : [];
+                    state.userPlaylistEntries = sortUserPlaylistEntries(items);
+                    renderScoresFolderUI();
+                    db.close();
+                    resolve();
+                };
+                req.onerror = () => {
+                    db.close();
+                    resolve();
+                };
+            } catch (err) {
+                console.warn('[PYP] Failed to read user playlist from IndexedDB:', err);
+                try { db.close(); } catch (_) { /* ignore */ }
+                resolve();
+            }
+        });
+    }
+
+    async function saveUserPlaylistEntriesToDB(entries) {
+        const db = await openUserPlaylistDB();
+        if (!db) return false;
+        return new Promise((resolve) => {
+            try {
+                const tx = db.transaction(USER_PLAYLIST_STORE, 'readwrite');
+                const store = tx.objectStore(USER_PLAYLIST_STORE);
+                for (const entry of entries) {
+                    store.put(entry);
+                }
+                tx.oncomplete = () => {
+                    db.close();
+                    resolve(true);
+                };
+                tx.onerror = () => {
+                    console.warn('[PYP] IndexedDB save error:', tx.error);
+                    db.close();
+                    resolve(false);
+                };
+            } catch (err) {
+                console.warn('[PYP] Failed to save user playlist to IndexedDB:', err);
+                try { db.close(); } catch (_) { /* ignore */ }
+                resolve(false);
+            }
+        });
+    }
+
+    async function deleteUserPlaylistEntry(entryId) {
+        const target = state.userPlaylistEntries.find((e) => e.id === entryId);
+        state.userPlaylistEntries = state.userPlaylistEntries.filter((e) => e.id !== entryId);
+
+        if (dom.scoresFolderSelect && dom.scoresFolderSelect.value === `${USER_PLAYLIST_PREFIX}${entryId}`) {
+            dom.scoresFolderSelect.value = '';
+        }
+
+        const db = await openUserPlaylistDB();
+        if (db) {
+            await new Promise((resolve) => {
+                try {
+                    const tx = db.transaction(USER_PLAYLIST_STORE, 'readwrite');
+                    tx.objectStore(USER_PLAYLIST_STORE).delete(entryId);
+                    tx.oncomplete = () => { db.close(); resolve(); };
+                    tx.onerror = () => { db.close(); resolve(); };
+                } catch (_) {
+                    try { db.close(); } catch (_e) { /* ignore */ }
+                    resolve();
+                }
+            });
+        }
+
+        renderScoresFolderUI();
+        if (target) {
+            toast(`Removed "${target.label}" from your playlist`, 'info', 2200);
+        }
+    }
+
+    async function deleteUserPlaylistFolder(folderName) {
+        const toRemove = state.userPlaylistEntries.filter((e) => e.folderName === folderName);
+        if (toRemove.length === 0) return;
+
+        const removedIds = new Set(toRemove.map((e) => e.id));
+        state.userPlaylistEntries = state.userPlaylistEntries.filter((e) => e.folderName !== folderName);
+
+        if (dom.scoresFolderSelect && dom.scoresFolderSelect.value.startsWith(USER_PLAYLIST_PREFIX)) {
+            const activeId = dom.scoresFolderSelect.value.slice(USER_PLAYLIST_PREFIX.length);
+            if (removedIds.has(activeId)) {
+                dom.scoresFolderSelect.value = '';
+            }
+        }
+
+        const db = await openUserPlaylistDB();
+        if (db) {
+            await new Promise((resolve) => {
+                try {
+                    const tx = db.transaction(USER_PLAYLIST_STORE, 'readwrite');
+                    const store = tx.objectStore(USER_PLAYLIST_STORE);
+                    for (const id of removedIds) {
+                        store.delete(id);
+                    }
+                    tx.oncomplete = () => { db.close(); resolve(); };
+                    tx.onerror = () => { db.close(); resolve(); };
+                } catch (_) {
+                    try { db.close(); } catch (_e) { /* ignore */ }
+                    resolve();
+                }
+            });
+        }
+
+        renderScoresFolderUI();
+        toast(`Removed folder "${folderName}" (${toRemove.length} ${toRemove.length === 1 ? 'score' : 'scores'})`, 'info', 2500);
+    }
+
+    function readFileAsArrayBuffer(file) {
+        if (file && typeof file.arrayBuffer === 'function') {
+            return file.arrayBuffer();
+        }
+        return new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = (e) => resolve(e.target.result);
+            reader.onerror = () => reject(new Error('Could not read file'));
+            reader.readAsArrayBuffer(file);
+        });
+    }
+
+    function arrayBufferToBinaryString(buffer) {
+        const bytes = new Uint8Array(buffer);
+        const chunkSize = 0x8000;
+        const chunks = [];
+        for (let i = 0; i < bytes.length; i += chunkSize) {
+            chunks.push(String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize)));
+        }
+        return chunks.join('');
+    }
+
+    async function loadScoreFromUserPlaylist(entryId) {
+        if (!entryId) return;
+        const entry = state.userPlaylistEntries.find((e) => e.id === entryId);
+        if (!entry || !entry.buffer) {
+            toast('Could not find that score in your local playlist.', 'error');
+            return;
+        }
+
+        const format = (entry.format || entry.fileName.split('.').pop() || 'xml').toLowerCase();
+        const isMxl = format === 'mxl' || entry.fileName.toLowerCase().endsWith('.mxl');
+        const isMidi = format === 'mid' || format === 'midi' || /\.(mid|midi)$/i.test(entry.fileName);
+
+        try {
+            if (isMidi) {
+                const generatedXml = convertMidiBufferToMusicXML(entry.buffer, entry.label);
+                await loadMusicXMLContent(generatedXml, entry.label);
+            } else if (isMxl) {
+                const binaryStr = arrayBufferToBinaryString(entry.buffer);
+                await loadMusicXMLContent(binaryStr, entry.label);
+            } else {
+                const xmlText = new TextDecoder('utf-8').decode(entry.buffer);
+                await loadMusicXMLContent(xmlText, entry.label);
+            }
+            if (dom.scoresFolderSelect) {
+                dom.scoresFolderSelect.value = `${USER_PLAYLIST_PREFIX}${entry.id}`;
+            }
+        } catch (err) {
+            console.error('[PYP] Failed to load score from local playlist:', err);
+            toast(`Could not load "${entry.label}"`, 'error');
+        }
+    }
+
+    async function importUserScoreFiles(rawItems, options = {}) {
+        const items = Array.isArray(rawItems) ? rawItems : [];
+        const normalizedItems = items
+            .map((item) => {
+                const file = item && item.file ? item.file : item;
+                if (!file || !file.name) return null;
+                const relPath = String(
+                    (item && item.relPath) || file.webkitRelativePath || file.name
+                ).replace(/\\/g, '/').replace(/^\/+/, '');
+                const explicitFolder = item && item.folderName ? String(item.folderName) : '';
+                return { file, relPath, explicitFolder };
+            })
+            .filter((item) => item && isSupportedScoreFileName(item.file.name));
+
+        if (normalizedItems.length === 0) {
+            toast('No MusicXML (.xml, .musicxml, .mxl) or MIDI files found in that folder.', 'info', 3400);
+            return;
+        }
+
+        const newEntries = [];
+        const touchedFolders = new Set();
+
+        for (const item of normalizedItems) {
+            try {
+                const buffer = await readFileAsArrayBuffer(item.file);
+                const pathParts = item.relPath.split('/').filter(Boolean);
+                let folderName = item.explicitFolder;
+                if (!folderName) {
+                    if (pathParts.length > 1) {
+                        folderName = pathParts.slice(0, -1).join(' / ');
+                    } else {
+                        folderName = 'Uploaded Scores';
+                    }
+                } else if (pathParts.length > 2) {
+                    folderName = pathParts.slice(0, -1).join(' / ');
+                }
+
+                const id = `${folderName}/${item.file.name}`;
+                const format = (item.file.name.split('.').pop() || 'xml').toLowerCase();
+                const entry = {
+                    id,
+                    folderName,
+                    relPath: item.relPath,
+                    fileName: item.file.name,
+                    label: formatScoreFileLabel(item.file.name),
+                    format,
+                    buffer,
+                    addedAt: Date.now(),
+                };
+                newEntries.push(entry);
+                touchedFolders.add(folderName);
+            } catch (err) {
+                console.warn('[PYP] Skipping unreadable file:', item.file.name, err);
+            }
+        }
+
+        if (newEntries.length === 0) {
+            toast('Could not read any score files from that folder.', 'error');
+            return;
+        }
+
+        // Merge into state (replacing any existing entry with the same folder + filename)
+        const byId = new Map(state.userPlaylistEntries.map((e) => [e.id, e]));
+        for (const entry of newEntries) {
+            byId.set(entry.id, entry);
+        }
+        state.userPlaylistEntries = sortUserPlaylistEntries(Array.from(byId.values()));
+
+        const savedToDb = await saveUserPlaylistEntriesToDB(newEntries);
+        renderScoresFolderUI();
+
+        // Scroll the Welcome Screen catalog to the top so the newly uploaded playlist is immediately visible
+        const welcomeList = document.getElementById('welcomeScoresFolderList');
+        if (welcomeList) {
+            welcomeList.scrollTop = 0;
+        }
+
+        const folderLabel = touchedFolders.size === 1
+            ? Array.from(touchedFolders)[0]
+            : `${touchedFolders.size} folders`;
+        const plural = newEntries.length === 1 ? 'score' : 'scores';
+        const persistNote = savedToDb ? '' : ' (session only — browser storage blocked)';
+        toast(`Added ${newEntries.length} ${plural} from "${folderLabel}" to your playlist${persistNote}`, 'success', 3400);
+
+        if (options.autoLoadFirst && newEntries.length > 0) {
+            await loadScoreFromUserPlaylist(newEntries[0].id);
+        }
+    }
+
+    // ===========================================
     // 'SCORES' FOLDER & SUBFOLDER CATALOG & LOADER
     // ===========================================
 
@@ -7333,8 +7653,19 @@
 
     function renderScoresFolderUI() {
         const entries = getScoresFolderEntries();
+        const userEntries = Array.isArray(state.userPlaylistEntries) ? state.userPlaylistEntries : [];
 
-        // Group entries by folder (root files vs subfolder collections such as "Johann Kuhnau Magnificat")
+        // Group uploaded user playlist entries by folder name
+        const userFoldersMap = new Map();
+        for (const entry of userEntries) {
+            const fName = entry.folderName || 'Uploaded Scores';
+            if (!userFoldersMap.has(fName)) {
+                userFoldersMap.set(fName, []);
+            }
+            userFoldersMap.get(fName).push(entry);
+        }
+
+        // Group built-in entries by folder (root files vs subfolder collections such as "Johann Kuhnau Magnificat")
         const rootEntries = entries.filter((e) => !e.folder);
         const foldersMap = new Map();
         for (const entry of entries) {
@@ -7345,10 +7676,28 @@
             foldersMap.get(entry.folder).push(entry);
         }
 
-        // 1. Top Toolbar dropdown (with <optgroup> for subfolders like "Johann Kuhnau Magnificat")
+        // 1. Top Toolbar dropdown (User uploaded playlists first, then built-in Scores folder)
         if (dom.scoresFolderSelect) {
             const currentVal = dom.scoresFolderSelect.value;
-            dom.scoresFolderSelect.innerHTML = '<option value="">Scores Folder…</option>';
+            dom.scoresFolderSelect.innerHTML = '';
+
+            const placeholderOpt = document.createElement('option');
+            placeholderOpt.value = '';
+            placeholderOpt.textContent = userEntries.length > 0 ? 'My Playlist / Scores…' : 'Scores Folder…';
+            dom.scoresFolderSelect.appendChild(placeholderOpt);
+
+            for (const [folderName, folderEntries] of userFoldersMap.entries()) {
+                const group = document.createElement('optgroup');
+                group.label = `★ ${folderName} (My Playlist)`;
+                for (const entry of folderEntries) {
+                    const opt = document.createElement('option');
+                    opt.value = `${USER_PLAYLIST_PREFIX}${entry.id}`;
+                    opt.textContent = entry.label;
+                    opt.title = `${folderName}/${entry.fileName}`;
+                    group.appendChild(opt);
+                }
+                dom.scoresFolderSelect.appendChild(group);
+            }
 
             for (const [folderName, folderEntries] of foldersMap.entries()) {
                 const group = document.createElement('optgroup');
@@ -7363,44 +7712,156 @@
                 dom.scoresFolderSelect.appendChild(group);
             }
 
-            for (const entry of rootEntries) {
-                const opt = document.createElement('option');
-                opt.value = entry.fileName;
-                opt.textContent = entry.label;
-                opt.title = `Scores/${entry.fileName}`;
-                dom.scoresFolderSelect.appendChild(opt);
+            if (rootEntries.length > 0 && userEntries.length > 0) {
+                const builtinGroup = document.createElement('optgroup');
+                builtinGroup.label = 'Built-in Scores';
+                for (const entry of rootEntries) {
+                    const opt = document.createElement('option');
+                    opt.value = entry.fileName;
+                    opt.textContent = entry.label;
+                    opt.title = `Scores/${entry.fileName}`;
+                    builtinGroup.appendChild(opt);
+                }
+                dom.scoresFolderSelect.appendChild(builtinGroup);
+            } else {
+                for (const entry of rootEntries) {
+                    const opt = document.createElement('option');
+                    opt.value = entry.fileName;
+                    opt.textContent = entry.label;
+                    opt.title = `Scores/${entry.fileName}`;
+                    dom.scoresFolderSelect.appendChild(opt);
+                }
             }
 
-            if (currentVal && entries.some((e) => e.fileName === currentVal)) {
+            const hasValidCurrent =
+                currentVal &&
+                (entries.some((e) => e.fileName === currentVal) ||
+                    userEntries.some((e) => `${USER_PLAYLIST_PREFIX}${e.id}` === currentVal));
+            if (hasValidCurrent) {
                 dom.scoresFolderSelect.value = currentVal;
             }
         }
 
-        // 2. Welcome Screen Scores Folder list (with folder headers for subfolders)
+        // 2. Welcome Screen Scores Folder list (Uploaded folders at top, then built-in scores)
         const sectionEl = document.getElementById('welcomeScoresFolderSection');
         const listEl = document.getElementById('welcomeScoresFolderList');
         if (sectionEl && listEl) {
             listEl.innerHTML = '';
-            if (entries.length === 0) {
+            if (entries.length === 0 && userEntries.length === 0) {
                 sectionEl.hidden = true;
                 return;
             }
             sectionEl.hidden = false;
             const frag = document.createDocumentFragment();
 
-            const createScoreButton = (entry) => {
-                const btn = document.createElement('button');
-                btn.type = 'button';
-                btn.className = 'score-folder-item-btn';
-                btn.title = `Load Scores/${entry.fileName}`;
-                btn.innerHTML = `
+            const createMusicIconSvg = () => {
+                const span = document.createElement('span');
+                span.innerHTML = `
                     <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                         <path d="M9 18V5l12-2v13"></path>
                         <circle cx="6" cy="18" r="3"></circle>
                         <circle cx="18" cy="16" r="3"></circle>
                     </svg>
-                    <span class="score-folder-item-name">${entry.label}</span>
                 `;
+                return span.firstElementChild;
+            };
+
+            const createUserScoreRow = (entry) => {
+                const row = document.createElement('div');
+                row.className = 'score-folder-item-row';
+
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'score-folder-item-btn';
+                btn.title = `Load ${entry.relPath || entry.fileName}`;
+                btn.appendChild(createMusicIconSvg());
+
+                const nameSpan = document.createElement('span');
+                nameSpan.className = 'score-folder-item-name';
+                nameSpan.textContent = entry.label;
+                btn.appendChild(nameSpan);
+
+                btn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    if (dom.scoresFolderSelect) {
+                        dom.scoresFolderSelect.value = `${USER_PLAYLIST_PREFIX}${entry.id}`;
+                    }
+                    loadScoreFromUserPlaylist(entry.id);
+                });
+
+                const removeBtn = document.createElement('button');
+                removeBtn.type = 'button';
+                removeBtn.className = 'score-folder-item-remove';
+                removeBtn.title = `Remove "${entry.label}" from playlist`;
+                removeBtn.setAttribute('aria-label', `Remove ${entry.label}`);
+                removeBtn.textContent = '×';
+                removeBtn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    deleteUserPlaylistEntry(entry.id);
+                });
+
+                row.appendChild(btn);
+                row.appendChild(removeBtn);
+                return row;
+            };
+
+            // Render user uploaded folders first
+            for (const [folderName, folderEntries] of userFoldersMap.entries()) {
+                const folderGroup = document.createElement('div');
+                folderGroup.className = 'score-subfolder-group user-playlist-group';
+
+                const folderHeader = document.createElement('div');
+                folderHeader.className = 'score-subfolder-title user-playlist-header';
+
+                const titleLeft = document.createElement('div');
+                titleLeft.className = 'user-playlist-title-left';
+                titleLeft.innerHTML = `
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+                    </svg>
+                `;
+                const titleText = document.createElement('span');
+                titleText.className = 'user-playlist-title-text';
+                titleText.textContent = folderName;
+                titleLeft.appendChild(titleText);
+
+                const countBadge = document.createElement('span');
+                countBadge.className = 'user-playlist-count';
+                countBadge.textContent = `${folderEntries.length}`;
+                titleLeft.appendChild(countBadge);
+
+                const clearBtn = document.createElement('button');
+                clearBtn.type = 'button';
+                clearBtn.className = 'user-playlist-clear-btn';
+                clearBtn.title = `Remove uploaded folder "${folderName}"`;
+                clearBtn.textContent = 'Remove';
+                clearBtn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    deleteUserPlaylistFolder(folderName);
+                });
+
+                folderHeader.appendChild(titleLeft);
+                folderHeader.appendChild(clearBtn);
+                folderGroup.appendChild(folderHeader);
+
+                for (const entry of folderEntries) {
+                    folderGroup.appendChild(createUserScoreRow(entry));
+                }
+                frag.appendChild(folderGroup);
+            }
+
+            const createScoreButton = (entry) => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'score-folder-item-btn';
+                btn.title = `Load Scores/${entry.fileName}`;
+                btn.appendChild(createMusicIconSvg());
+
+                const nameSpan = document.createElement('span');
+                nameSpan.className = 'score-folder-item-name';
+                nameSpan.textContent = entry.label;
+                btn.appendChild(nameSpan);
+
                 btn.addEventListener('click', (e) => {
                     e.stopPropagation();
                     if (dom.scoresFolderSelect) {
@@ -7421,8 +7882,10 @@
                     <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                         <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
                     </svg>
-                    <span>${folderName}</span>
                 `;
+                const folderLabelSpan = document.createElement('span');
+                folderLabelSpan.textContent = folderName;
+                folderHeader.appendChild(folderLabelSpan);
                 folderGroup.appendChild(folderHeader);
 
                 for (const entry of folderEntries) {
@@ -8167,8 +8630,19 @@
     // EVENT LISTENERS
     // ===========================================
 
+    function triggerFolderPicker(e) {
+        if (e) e.stopPropagation();
+        if (dom.folderInput && 'webkitdirectory' in dom.folderInput) {
+            dom.folderInput.click();
+        } else if (dom.fileInput) {
+            toast('Your browser does not support folder selection directly — pick multiple score files instead.', 'info', 4000);
+            dom.fileInput.click();
+        }
+    }
+
     function bindWelcomeScreenActions() {
         const welcomeOpenBtn = document.getElementById('welcomeOpenBtn');
+        const welcomeFolderBtn = document.getElementById('welcomeFolderBtn');
         const welcomeStartTourBtn = document.getElementById('welcomeStartTourBtn');
 
         if (welcomeStartTourBtn) {
@@ -8182,6 +8656,9 @@
                 e.stopPropagation();
                 if (dom.fileInput) dom.fileInput.click();
             });
+        }
+        if (welcomeFolderBtn) {
+            welcomeFolderBtn.addEventListener('click', triggerFolderPicker);
         }
         renderScoresFolderUI();
     }
@@ -8242,6 +8719,7 @@
         if (dom.scoresFolderSelect) dom.scoresFolderSelect.value = '';
         if (dom.zoomResetBtn) dom.zoomResetBtn.textContent = '100%';
         if (dom.fileInput) dom.fileInput.value = '';
+        if (dom.folderInput) dom.folderInput.value = '';
 
         if (dom.scoreDisplayArea) {
             dom.scoreDisplayArea.classList.remove('score-loaded');
@@ -8285,28 +8763,44 @@
             });
         }
 
-        // File Open buttons
+        // File & Folder Open buttons
         const triggerOpen = (e) => {
             if (e) e.stopPropagation();
             if (dom.fileInput) dom.fileInput.click();
         };
         if (dom.loadScoreButton) dom.loadScoreButton.addEventListener('click', triggerOpen);
+        if (dom.loadFolderButton) dom.loadFolderButton.addEventListener('click', triggerFolderPicker);
 
         if (dom.fileInput) {
             dom.fileInput.addEventListener('change', (e) => {
-                const file = e.target.files && e.target.files[0];
-                if (file) {
+                const files = e.target.files ? Array.from(e.target.files) : [];
+                if (files.length > 1) {
+                    importUserScoreFiles(files);
+                } else if (files.length === 1) {
                     if (dom.scoresFolderSelect) dom.scoresFolderSelect.value = '';
-                    loadScoreFromFile(file);
+                    loadScoreFromFile(files[0]);
                 }
                 dom.fileInput.value = '';
+            });
+        }
+
+        if (dom.folderInput) {
+            dom.folderInput.addEventListener('change', (e) => {
+                const files = e.target.files ? Array.from(e.target.files) : [];
+                if (files.length > 0) {
+                    importUserScoreFiles(files);
+                }
+                dom.folderInput.value = '';
             });
         }
 
         if (dom.scoresFolderSelect) {
             dom.scoresFolderSelect.addEventListener('change', () => {
                 const chosenFile = dom.scoresFolderSelect.value;
-                if (chosenFile) {
+                if (!chosenFile) return;
+                if (chosenFile.startsWith(USER_PLAYLIST_PREFIX)) {
+                    loadScoreFromUserPlaylist(chosenFile.slice(USER_PLAYLIST_PREFIX.length));
+                } else {
                     loadScoreFromScoresFolder(chosenFile);
                 }
             });
@@ -8314,6 +8808,7 @@
 
         bindWelcomeScreenActions();
         initGuidedTourControls();
+        loadUserPlaylistFromDB();
         discoverScoresFolderOverHttp();
 
         // Cancel MP3 Rendering confirmation splash modal bindings
@@ -8331,9 +8826,16 @@
             });
         }
 
-        // Drag & Drop support
+        // Drag & Drop support (supports single file, multiple files, or whole folders)
         if (window.PYP_UX && typeof window.PYP_UX.initDropZone === 'function') {
-            window.PYP_UX.initDropZone((file) => loadScoreFromFile(file));
+            window.PYP_UX.initDropZone((payload, meta = {}) => {
+                if (meta.isBatch && Array.isArray(payload)) {
+                    importUserScoreFiles(payload, { isFolder: !!meta.isFolder });
+                } else if (payload) {
+                    if (dom.scoresFolderSelect) dom.scoresFolderSelect.value = '';
+                    loadScoreFromFile(payload);
+                }
+            });
         }
 
         // Transport Controls
