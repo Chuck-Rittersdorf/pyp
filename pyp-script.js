@@ -188,6 +188,8 @@
         scoreLoaded: false,
         scoreTitle: '',
         userPlaylistEntries: [], // Locally uploaded folder/files persisted in IndexedDB
+        isImportingFolder: false,
+        folderImportCancelled: false,
         continuousScrollMode: true,
         zoom: 1.0,
         rawXmlPartMeta: {}, // { [partId]: { partName, partAbbrev, instrumentName, instrumentSound, midiProgram } }
@@ -7313,8 +7315,68 @@
         }
     }
 
+    function showFolderImportProgress({ title = 'Importing Folder…', stats = 'Preparing files…', fileName = '', percent = null } = {}) {
+        const modal = document.getElementById('folderImportProgressModal');
+        const titleEl = document.getElementById('folderImportProgressTitle');
+        const percentEl = document.getElementById('folderImportProgressPercent');
+        const trackEl = document.getElementById('folderImportProgressTrack');
+        const fillEl = document.getElementById('folderImportProgressFill');
+        const statsEl = document.getElementById('folderImportProgressStats');
+        const fileEl = document.getElementById('folderImportProgressFile');
+
+        if (titleEl) titleEl.textContent = title;
+        if (statsEl) statsEl.textContent = stats;
+        if (fileEl) fileEl.textContent = fileName;
+
+        if (percent === null || Number.isNaN(percent)) {
+            if (percentEl) percentEl.textContent = '';
+            if (fillEl) {
+                fillEl.classList.add('indeterminate');
+                fillEl.style.width = '';
+            }
+            if (trackEl) trackEl.removeAttribute('aria-valuenow');
+        } else {
+            const clamped = Math.max(0, Math.min(100, Math.round(percent)));
+            if (percentEl) percentEl.textContent = `${clamped}%`;
+            if (fillEl) {
+                fillEl.classList.remove('indeterminate');
+                fillEl.style.width = `${clamped}%`;
+            }
+            if (trackEl) trackEl.setAttribute('aria-valuenow', String(clamped));
+        }
+
+        if (modal) modal.hidden = false;
+    }
+
+    function hideFolderImportProgress() {
+        const modal = document.getElementById('folderImportProgressModal');
+        if (modal) modal.hidden = true;
+    }
+
+    function setFolderUploadButtonsDisabled(disabled) {
+        if (dom.loadFolderButton) dom.loadFolderButton.disabled = disabled;
+        const welcomeFolderBtn = document.getElementById('welcomeFolderBtn');
+        if (welcomeFolderBtn) welcomeFolderBtn.disabled = disabled;
+    }
+
+    function yieldToUiFrame() {
+        return new Promise((resolve) => {
+            if (typeof window.requestAnimationFrame === 'function') {
+                window.requestAnimationFrame(() => resolve());
+            } else {
+                window.setTimeout(resolve, 0);
+            }
+        });
+    }
+
     async function importUserScoreFiles(rawItems, options = {}) {
+        if (state.isImportingFolder && !options.fromDropScan) {
+            toast('A folder import is already in progress.', 'info', 2200);
+            return;
+        }
+
         const items = Array.isArray(rawItems) ? rawItems : [];
+        const totalScanned = items.length;
         const normalizedItems = items
             .map((item) => {
                 const file = item && item.file ? item.file : item;
@@ -7328,77 +7390,148 @@
             .filter((item) => item && isSupportedScoreFileName(item.file.name));
 
         if (normalizedItems.length === 0) {
+            state.isImportingFolder = false;
+            state.folderImportCancelled = false;
+            setFolderUploadButtonsDisabled(false);
+            hideFolderImportProgress();
             toast('No MusicXML (.xml, .musicxml, .mxl) or MIDI files found in that folder.', 'info', 3400);
             return;
         }
 
+        state.isImportingFolder = true;
+        state.folderImportCancelled = false;
+        setFolderUploadButtonsDisabled(true);
+
+        const totalScores = normalizedItems.length;
+        const skippedNonScoreCount = Math.max(0, totalScanned - totalScores);
+        const skippedSuffix = skippedNonScoreCount > 0 ? ` (${skippedNonScoreCount} non-score skipped)` : '';
+
+        showFolderImportProgress({
+            title: 'Importing Scores…',
+            stats: `Reading 0 / ${totalScores} ${totalScores === 1 ? 'score' : 'scores'}${skippedSuffix}`,
+            fileName: normalizedItems[0].file.name,
+            percent: 0,
+        });
+        await yieldToUiFrame();
+
         const newEntries = [];
         const touchedFolders = new Set();
+        let lastUiYield = performance.now();
 
-        for (const item of normalizedItems) {
-            try {
-                const buffer = await readFileAsArrayBuffer(item.file);
-                const pathParts = item.relPath.split('/').filter(Boolean);
-                let folderName = item.explicitFolder;
-                if (!folderName) {
-                    if (pathParts.length > 1) {
-                        folderName = pathParts.slice(0, -1).join(' / ');
-                    } else {
-                        folderName = 'Uploaded Scores';
-                    }
-                } else if (pathParts.length > 2) {
-                    folderName = pathParts.slice(0, -1).join(' / ');
+        try {
+            for (let i = 0; i < totalScores; i++) {
+                if (state.folderImportCancelled) {
+                    toast('Folder import cancelled.', 'info', 2500);
+                    return;
                 }
 
-                const id = `${folderName}/${item.file.name}`;
-                const format = (item.file.name.split('.').pop() || 'xml').toLowerCase();
-                const entry = {
-                    id,
-                    folderName,
-                    relPath: item.relPath,
-                    fileName: item.file.name,
-                    label: formatScoreFileLabel(item.file.name),
-                    format,
-                    buffer,
-                    addedAt: Date.now(),
-                };
-                newEntries.push(entry);
-                touchedFolders.add(folderName);
-            } catch (err) {
-                console.warn('[PYP] Skipping unreadable file:', item.file.name, err);
+                const item = normalizedItems[i];
+                // Reserve 0–90% for reading files, 90–100% for IndexedDB persistence
+                const readPct = Math.round(((i + 1) / totalScores) * 90);
+                const now = performance.now();
+                if (now - lastUiYield >= 32 || i === 0 || i === totalScores - 1) {
+                    showFolderImportProgress({
+                        title: 'Importing Scores…',
+                        stats: `Reading ${i + 1} / ${totalScores} ${totalScores === 1 ? 'score' : 'scores'}${skippedSuffix}`,
+                        fileName: item.file.name,
+                        percent: readPct,
+                    });
+                    await yieldToUiFrame();
+                    lastUiYield = performance.now();
+                    if (state.folderImportCancelled) {
+                        toast('Folder import cancelled.', 'info', 2500);
+                        return;
+                    }
+                }
+
+                try {
+                    const buffer = await readFileAsArrayBuffer(item.file);
+                    const pathParts = item.relPath.split('/').filter(Boolean);
+                    let folderName = item.explicitFolder;
+                    if (!folderName) {
+                        if (pathParts.length > 1) {
+                            folderName = pathParts.slice(0, -1).join(' / ');
+                        } else {
+                            folderName = 'Uploaded Scores';
+                        }
+                    } else if (pathParts.length > 2) {
+                        folderName = pathParts.slice(0, -1).join(' / ');
+                    }
+
+                    const id = `${folderName}/${item.file.name}`;
+                    const format = (item.file.name.split('.').pop() || 'xml').toLowerCase();
+                    const entry = {
+                        id,
+                        folderName,
+                        relPath: item.relPath,
+                        fileName: item.file.name,
+                        label: formatScoreFileLabel(item.file.name),
+                        format,
+                        buffer,
+                        addedAt: Date.now(),
+                    };
+                    newEntries.push(entry);
+                    touchedFolders.add(folderName);
+                } catch (err) {
+                    console.warn('[PYP] Skipping unreadable file:', item.file.name, err);
+                }
             }
-        }
 
-        if (newEntries.length === 0) {
-            toast('Could not read any score files from that folder.', 'error');
-            return;
-        }
+            if (state.folderImportCancelled) {
+                toast('Folder import cancelled.', 'info', 2500);
+                return;
+            }
 
-        // Merge into state (replacing any existing entry with the same folder + filename)
-        const byId = new Map(state.userPlaylistEntries.map((e) => [e.id, e]));
-        for (const entry of newEntries) {
-            byId.set(entry.id, entry);
-        }
-        state.userPlaylistEntries = sortUserPlaylistEntries(Array.from(byId.values()));
+            if (newEntries.length === 0) {
+                toast('Could not read any score files from that folder.', 'error');
+                return;
+            }
 
-        const savedToDb = await saveUserPlaylistEntriesToDB(newEntries);
-        renderScoresFolderUI();
+            showFolderImportProgress({
+                title: 'Saving Playlist…',
+                stats: `Saving ${newEntries.length} ${newEntries.length === 1 ? 'score' : 'scores'} to browser storage…`,
+                fileName: '',
+                percent: 95,
+            });
+            await yieldToUiFrame();
 
-        // Scroll the Welcome Screen catalog to the top so the newly uploaded playlist is immediately visible
-        const welcomeList = document.getElementById('welcomeScoresFolderList');
-        if (welcomeList) {
-            welcomeList.scrollTop = 0;
-        }
+            // Merge into state (replacing any existing entry with the same folder + filename)
+            const byId = new Map(state.userPlaylistEntries.map((e) => [e.id, e]));
+            for (const entry of newEntries) {
+                byId.set(entry.id, entry);
+            }
+            state.userPlaylistEntries = sortUserPlaylistEntries(Array.from(byId.values()));
 
-        const folderLabel = touchedFolders.size === 1
-            ? Array.from(touchedFolders)[0]
-            : `${touchedFolders.size} folders`;
-        const plural = newEntries.length === 1 ? 'score' : 'scores';
-        const persistNote = savedToDb ? '' : ' (session only — browser storage blocked)';
-        toast(`Added ${newEntries.length} ${plural} from "${folderLabel}" to your playlist${persistNote}`, 'success', 3400);
+            const savedToDb = await saveUserPlaylistEntriesToDB(newEntries);
+            showFolderImportProgress({
+                title: 'Import Complete',
+                stats: `Ready — ${newEntries.length} ${newEntries.length === 1 ? 'score' : 'scores'} added`,
+                fileName: '',
+                percent: 100,
+            });
+            renderScoresFolderUI();
 
-        if (options.autoLoadFirst && newEntries.length > 0) {
-            await loadScoreFromUserPlaylist(newEntries[0].id);
+            // Scroll the Welcome Screen catalog to the top so the newly uploaded playlist is immediately visible
+            const welcomeList = document.getElementById('welcomeScoresFolderList');
+            if (welcomeList) {
+                welcomeList.scrollTop = 0;
+            }
+
+            const folderLabel = touchedFolders.size === 1
+                ? Array.from(touchedFolders)[0]
+                : `${touchedFolders.size} folders`;
+            const plural = newEntries.length === 1 ? 'score' : 'scores';
+            const persistNote = savedToDb ? '' : ' (session only — browser storage blocked)';
+            toast(`Added ${newEntries.length} ${plural} from "${folderLabel}" to your playlist${persistNote}`, 'success', 3400);
+
+            if (options.autoLoadFirst && newEntries.length > 0) {
+                await loadScoreFromUserPlaylist(newEntries[0].id);
+            }
+        } finally {
+            state.isImportingFolder = false;
+            state.folderImportCancelled = false;
+            setFolderUploadButtonsDisabled(false);
+            hideFolderImportProgress();
         }
     }
 
@@ -8826,16 +8959,59 @@
             });
         }
 
-        // Drag & Drop support (supports single file, multiple files, or whole folders)
-        if (window.PYP_UX && typeof window.PYP_UX.initDropZone === 'function') {
-            window.PYP_UX.initDropZone((payload, meta = {}) => {
-                if (meta.isBatch && Array.isArray(payload)) {
-                    importUserScoreFiles(payload, { isFolder: !!meta.isFolder });
-                } else if (payload) {
-                    if (dom.scoresFolderSelect) dom.scoresFolderSelect.value = '';
-                    loadScoreFromFile(payload);
+        // Cancel Folder Import button
+        const cancelFolderImportBtn = document.getElementById('cancelFolderImportBtn');
+        if (cancelFolderImportBtn) {
+            cancelFolderImportBtn.addEventListener('click', () => {
+                if (state.isImportingFolder) {
+                    state.folderImportCancelled = true;
                 }
             });
+        }
+
+        // Drag & Drop support (supports single file, multiple files, or whole folders)
+        if (window.PYP_UX && typeof window.PYP_UX.initDropZone === 'function') {
+            window.PYP_UX.initDropZone(
+                (payload, meta = {}) => {
+                    if (meta.isBatch && Array.isArray(payload)) {
+                        importUserScoreFiles(payload, { isFolder: !!meta.isFolder, fromDropScan: true });
+                    } else if (payload) {
+                        if (dom.scoresFolderSelect) dom.scoresFolderSelect.value = '';
+                        loadScoreFromFile(payload);
+                    }
+                },
+                {
+                    onScanStart: (folderName) => {
+                        state.isImportingFolder = true;
+                        state.folderImportCancelled = false;
+                        setFolderUploadButtonsDisabled(true);
+                        showFolderImportProgress({
+                            title: folderName ? `Scanning "${folderName}"…` : 'Scanning Folder…',
+                            stats: 'Scanning files…',
+                            fileName: '',
+                            percent: null,
+                        });
+                    },
+                    onScanProgress: (scannedCount, fileName) => {
+                        showFolderImportProgress({
+                            title: 'Scanning Folder…',
+                            stats: `Scanned ${scannedCount} ${scannedCount === 1 ? 'file' : 'files'}…`,
+                            fileName: fileName || '',
+                            percent: null,
+                        });
+                    },
+                    isScanCancelled: () => state.folderImportCancelled,
+                    onScanEnd: (wasCancelled) => {
+                        state.isImportingFolder = false;
+                        state.folderImportCancelled = false;
+                        setFolderUploadButtonsDisabled(false);
+                        hideFolderImportProgress();
+                        if (wasCancelled) {
+                            toast('Folder import cancelled.', 'info', 2500);
+                        }
+                    },
+                }
+            );
         }
 
         // Transport Controls

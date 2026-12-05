@@ -524,6 +524,29 @@
         </div>
     </div>
 
+    <!-- Folder Import Progress Modal -->
+    <div class="modal-backdrop" id="folderImportProgressModal" hidden role="dialog" aria-modal="true" aria-labelledby="folderImportProgressTitle">
+        <div class="modal-card import-progress-card">
+            <div class="modal-header import-progress-header">
+                <div class="import-progress-title-wrap">
+                    <span class="import-progress-spinner" aria-hidden="true"></span>
+                    <h3 id="folderImportProgressTitle">Importing Folder…</h3>
+                </div>
+                <span class="import-progress-percent" id="folderImportProgressPercent">0%</span>
+            </div>
+            <div class="import-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="folderImportProgressTrack">
+                <div class="import-progress-fill" id="folderImportProgressFill"></div>
+            </div>
+            <div class="import-progress-meta">
+                <span class="import-progress-stats" id="folderImportProgressStats">Scanning files…</span>
+                <span class="import-progress-file" id="folderImportProgressFile"></span>
+            </div>
+            <div class="confirm-modal-actions import-progress-actions">
+                <button type="button" class="tool-btn" id="cancelFolderImportBtn">Cancel</button>
+            </div>
+        </div>
+    </div>
+
     <!-- Toast Notifications -->
     <div class="toast-container" id="toastContainer" aria-live="polite"></div>
 

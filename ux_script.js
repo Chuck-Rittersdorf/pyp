@@ -29,7 +29,7 @@
             btn.setAttribute('aria-expanded', String(expanded));
         },
 
-        initDropZone(onFileDropped) {
+        initDropZone(onFileDropped, options = {}) {
             const workspace = document.getElementById('scoreWorkspace');
             const overlay = document.getElementById('dropOverlay');
             if (!workspace || !overlay) return;
@@ -63,9 +63,9 @@
                 }
             });
 
-            const readEntryFiles = (entry, rootFolder = '') => {
+            const readEntryFiles = (entry, rootFolder = '', scanState = null) => {
                 return new Promise((resolve) => {
-                    if (!entry) {
+                    if (!entry || (scanState && scanState.isCancelled && scanState.isCancelled())) {
                         resolve([]);
                         return;
                     }
@@ -74,6 +74,14 @@
                             const relPath = rootFolder
                                 ? `${rootFolder}/${file.name}`
                                 : (entry.fullPath ? entry.fullPath.replace(/^\/+/, '') : file.name);
+                            if (scanState) {
+                                scanState.scannedCount++;
+                                const now = performance.now();
+                                if (scanState.onProgress && (now - scanState.lastReport > 45 || scanState.scannedCount === 1)) {
+                                    scanState.lastReport = now;
+                                    scanState.onProgress(scanState.scannedCount, file.name);
+                                }
+                            }
                             resolve([{ file, relPath, folderName: rootFolder.split('/')[0] || '' }]);
                         }, () => resolve([]));
                         return;
@@ -83,11 +91,16 @@
                         const allChildren = [];
                         const nextFolder = rootFolder ? `${rootFolder}/${entry.name}` : entry.name;
                         const readBatch = () => {
+                            if (scanState && scanState.isCancelled && scanState.isCancelled()) {
+                                resolve([]);
+                                return;
+                            }
                             dirReader.readEntries(async (batch) => {
                                 if (!batch || batch.length === 0) {
                                     const nested = [];
                                     for (const child of allChildren) {
-                                        const subFiles = await readEntryFiles(child, nextFolder);
+                                        if (scanState && scanState.isCancelled && scanState.isCancelled()) break;
+                                        const subFiles = await readEntryFiles(child, nextFolder, scanState);
                                         nested.push(...subFiles);
                                     }
                                     resolve(nested);
@@ -120,17 +133,31 @@
                     .filter(Boolean);
 
                 if (entries.length > 0 && (entries.length > 1 || entries.some((en) => en.isDirectory))) {
+                    const droppedFolder = entries.some((en) => en.isDirectory);
+                    const scanState = {
+                        scannedCount: 0,
+                        lastReport: 0,
+                        onProgress: typeof options.onScanProgress === 'function' ? options.onScanProgress : null,
+                        isCancelled: typeof options.isScanCancelled === 'function' ? options.isScanCancelled : null,
+                    };
+                    if (droppedFolder && typeof options.onScanStart === 'function') {
+                        options.onScanStart(entries.find((en) => en.isDirectory)?.name || '');
+                    }
                     const collected = [];
-                    let droppedFolder = false;
                     for (const entry of entries) {
-                        if (entry.isDirectory) droppedFolder = true;
-                        const items = await readEntryFiles(entry, '');
+                        if (scanState.isCancelled && scanState.isCancelled()) break;
+                        const items = await readEntryFiles(entry, '', scanState);
                         collected.push(...items);
+                    }
+                    if (scanState.isCancelled && scanState.isCancelled()) {
+                        if (typeof options.onScanEnd === 'function') options.onScanEnd(true);
+                        return;
                     }
                     if (collected.length > 0) {
                         onFileDropped(collected, { isBatch: true, isFolder: droppedFolder });
                         return;
                     }
+                    if (typeof options.onScanEnd === 'function') options.onScanEnd(false);
                 }
 
                 const files = e.dataTransfer.files ? Array.from(e.dataTransfer.files) : [];
