@@ -144,7 +144,7 @@
         nextBarButton: document.getElementById('nextBarButton'),
         audioLoadingSpinner: document.getElementById('audioLoadingSpinner'),
 
-        // Loop & Metronome
+        // Loop, Repeats & Metronome
         loopToggleButton: document.getElementById('loopToggleButton'),
         loopRangeInputs: document.getElementById('loopRangeInputs'),
         loopStartInput: document.getElementById('loopStartInput'),
@@ -164,6 +164,9 @@
         activeLoopSaveBtn: document.getElementById('activeLoopSaveBtn'),
         activeLoopExitBtn: document.getElementById('activeLoopExitBtn'),
         loopTrackHighlight: document.getElementById('loopTrackHighlight'),
+        repeatControlGroup: document.getElementById('repeatControlGroup'),
+        repeatToggleButton: document.getElementById('repeatToggleButton'),
+        repeatCountSelect: document.getElementById('repeatCountSelect'),
         metronomeToggleButton: document.getElementById('metronomeToggleButton'),
 
         // View, Zoom, Pitch, Fullscreen
@@ -250,10 +253,16 @@
         // Extracted score structures
         notes: [],          // { ticks, durationWhole, midi, partId, velocity, stepIdx }
         allScoreNotes: [],  // Full note list preserved even when individual staves are visually hidden
-        cursorSteps: [],    // { stepIdx, ticks, realValue, measureIndex, x, y, height, svgNotes }
-        barData: [],        // { barNumber, measureIndex, startTicks, endTicks, numerator, denominator, bpm }
+        cursorSteps: [],    // { stepIdx, ticks, realValue, sourceRealValue, measureIndex, playBarIndex, x, y, height, svgNotes }
+        sourceBarData: [],  // Linear written measures (1-to-1 with SourceMeasures): { barNumber, measureIndex, startTicks, endTicks, durationRealValue, numerator, denominator, bpm }
+        barData: [],        // Playback timeline bars (equals sourceBarData when repeats OFF; unrolled passes when repeats ON)
         metronomeBeats: [], // { ticks, isDownbeat }
         currentStepIndex: 0,
+
+        // Score Repeats (only shown in UI when scoreHasRepeats is true; OFF by default)
+        scoreHasRepeats: false,
+        repeatsEnabled: false,
+        repeatPlayCount: 2,
 
         // Playback state
         isPlaying: false,
@@ -569,6 +578,36 @@
         return bar ? bar.barNumber : 1;
     }
 
+    function getWrittenBarCount() {
+        if (Array.isArray(state.sourceBarData) && state.sourceBarData.length > 0) {
+            return state.sourceBarData.length;
+        }
+        return state.barData.length;
+    }
+
+    function formatBarReadout(ticks) {
+        const bar = getBarObjAtTicks(ticks);
+        if (!bar) return 'Bar 1';
+        if (state.repeatsEnabled && bar.totalPasses > 1 && bar.passNumber >= 1) {
+            return `Bar ${bar.barNumber} (${bar.passNumber}/${bar.totalPasses})`;
+        }
+        return `Bar ${bar.barNumber}`;
+    }
+
+    function findPlayBarIndexByNumber(barNumber, minIndex = 0) {
+        const bars = state.barData;
+        if (!bars.length) return -1;
+        const start = Math.max(0, minIndex);
+        for (let i = start; i < bars.length; i++) {
+            if (bars[i].barNumber === barNumber) return i;
+        }
+        // Fallback: search from 0 if not found after minIndex
+        for (let i = 0; i < bars.length; i++) {
+            if (bars[i].barNumber === barNumber) return i;
+        }
+        return Math.max(0, Math.min(bars.length - 1, barNumber - 1));
+    }
+
     function getStepIndexAtTicks(ticks) {
         const steps = state.cursorSteps;
         if (!steps.length) return 0;
@@ -599,11 +638,13 @@
             };
         }
         if (!state.barData.length) return { startTicks: 0, endTicks: state.totalMusicalTicks };
-        const startIdx = Math.max(0, Math.min(state.barData.length - 1, state.loopStartBar - 1));
-        const endIdx = Math.max(startIdx, Math.min(state.barData.length - 1, state.loopEndBar - 1));
+        const startIdx = findPlayBarIndexByNumber(state.loopStartBar, 0);
+        const rawEndIdx = findPlayBarIndexByNumber(state.loopEndBar, Math.max(0, startIdx));
+        const safeStart = Math.max(0, Math.min(state.barData.length - 1, startIdx));
+        const safeEnd = Math.max(safeStart, Math.min(state.barData.length - 1, rawEndIdx));
         return {
-            startTicks: state.barData[startIdx].startTicks,
-            endTicks: state.barData[endIdx].endTicks,
+            startTicks: state.barData[safeStart].startTicks,
+            endTicks: state.barData[safeEnd].endTicks,
         };
     }
 
@@ -1679,14 +1720,16 @@
      * from OSMD's in-memory GraphicSheet (`MeasureList` + `GNotesUnderCursor`), eliminating ratusan/thousands
      * of synchronous `<canvas>.toDataURL()` calls and DOM layout reflows (>200x faster).
      */
-    function extractScoreData(preserveMixerSettings = false) {
+    function extractScoreData(preserveMixerSettings = false, forceRebuildTimeline = false) {
         const osmd = state.osmd;
         if (!osmd || !osmd.sheet || !osmd.cursor) return;
 
         state.ticksPerWhole = getTicksPerWhole();
         const canFastRebuild = Boolean(
             preserveMixerSettings &&
+            !forceRebuildTimeline &&
             state.barData.length > 0 &&
+            state.sourceBarData.length > 0 &&
             state.allScoreNotes.length > 0 &&
             Object.keys(state.parts).length > 0
         );
@@ -1726,12 +1769,14 @@
             state.activeBarBaseBpm = state.baseScoreBpm;
         }
 
-        // Extract Bar / Measure Data + Metronome Beats (or reuse on visual-only re-render)
+        // Extract linear written measures (sourceBarData) — always 1-to-1 with SourceMeasures
+        let sourceBarData = state.sourceBarData;
         let barData = state.barData;
         let metronomeBeats = state.metronomeBeats;
         const sourceMeasures = osmd.sheet.SourceMeasures || [];
 
         if (!canFastRebuild) {
+            sourceBarData = [];
             barData = [];
             metronomeBeats = [];
             let runningBpm = state.baseScoreBpm;
@@ -1750,32 +1795,21 @@
                 const numerator = ts?.Numerator || 4;
                 const denominator = ts?.Denominator || 4;
 
-                barData.push({
+                sourceBarData.push({
                     barNumber: m.MeasureNumber || (i + 1),
                     measureIndex: i,
+                    playBarIndex: i,
                     startTicks,
                     endTicks,
+                    sourceStartTicks: startTicks,
+                    sourceEndTicks: endTicks,
+                    durationRealValue: durWhole,
                     numerator,
                     denominator,
                     bpm: runningBpm,
+                    passNumber: 1,
+                    totalPasses: 1,
                 });
-
-                // Build beat ticks for metronome
-                const beatWhole = (numerator === 6 || numerator === 9 || numerator === 12) && denominator === 8
-                    ? 3 / 8
-                    : 1 / denominator;
-                const beatTicks = Math.max(1, Math.round(beatWhole * state.ticksPerWhole));
-                let beatPos = startTicks;
-                let beatIdx = 0;
-                while (beatPos < endTicks - 2) {
-                    metronomeBeats.push({
-                        ticks: beatPos,
-                        isDownbeat: beatIdx === 0,
-                    });
-                    beatPos += beatTicks;
-                    beatIdx++;
-                    if (beatIdx > 32) break;
-                }
             }
 
             // Pre-register instruments from sheet so part order matches score order top-to-bottom
@@ -1910,7 +1944,7 @@
                 }
             }
 
-            const bar = barData[mIdx];
+            const bar = sourceBarData[mIdx];
             const barStart = bar ? bar.startTicks : 0;
             const barEnd = bar ? bar.endTicks : (barStart + state.ticksPerWhole);
 
@@ -1950,8 +1984,8 @@
             }
 
             if (endIdx > mIdx) {
-                const spanStart = barData[mIdx]?.startTicks ?? head.spanStartTicks;
-                const spanEnd = barData[endIdx]?.endTicks ?? head.spanEndTicks;
+                const spanStart = sourceBarData[mIdx]?.startTicks ?? head.spanStartTicks;
+                const spanEnd = sourceBarData[endIdx]?.endTicks ?? head.spanEndTicks;
                 head.isMultiRest = true;
                 head.spanStartTicks = spanStart;
                 head.spanEndTicks = spanEnd;
@@ -1977,22 +2011,108 @@
         const origCursorUpdate = osmd.cursor.update;
         osmd.cursor.update = () => { };
 
+        const useRepeats = Boolean(state.repeatsEnabled && state.scoreHasRepeats);
+        const playedBars = [];
+        const measureVisitCounts = new Map();
         let stepIdx = 0;
+        let iterGuard = 0;
+        let lastExtractedRealValue = -1;
         let maxNoteEndTicks = 0;
 
         try {
-            // On initial load (!canFastRebuild), temporarily enable all instruments during the silent iterator walk
+            // Configure OSMD repetition mode (linear when OFF; unrolled with repeatPlayCount when ON)
+            configureRepetitionMode(osmd);
+
+            // On initial load or repeat rebuild (!canFastRebuild), temporarily enable all instruments during the silent walk
             // so that auto-hidden keyboard parts (Harpsichord / Piano) still have their audio notes extracted into allScoreNotes.
             if (!canFastRebuild && Array.isArray(osmd.sheet?.Instruments)) {
                 osmd.sheet.Instruments.forEach((inst) => { inst.Visible = true; });
             }
             osmd.cursor.reset();
 
-            while (!osmd.cursor.Iterator.EndReached && stepIdx < CONFIG.MAX_CURSOR_STEPS) {
+            while (!osmd.cursor.Iterator.EndReached && iterGuard < CONFIG.MAX_CURSOR_STEPS) {
+                iterGuard++;
                 const iter = osmd.cursor.Iterator;
-                const realValue = iter.currentTimeStamp?.RealValue ?? 0;
+                const sourceRealValue = iter.currentTimeStamp?.RealValue ?? 0;
+                const realValue = useRepeats
+                    ? (iter.CurrentEnrolledTimestamp?.RealValue ?? sourceRealValue)
+                    : sourceRealValue;
+
+                // Defensive guard: ensure playback timestamps are strictly monotonically increasing
+                // (when repeats are ON, CurrentEnrolledTimestamp increases across back-jumps; when OFF, ignore back-jumps)
+                if (
+                    cursorSteps.length > 0 &&
+                    ((!useRepeats && iter.backJumpOccurred) || realValue <= lastExtractedRealValue + 1e-9)
+                ) {
+                    osmd.cursor.next();
+                    continue;
+                }
+                lastExtractedRealValue = realValue;
+
                 const ticks = realValueToTicks(realValue);
+                const sourceTicks = realValueToTicks(sourceRealValue);
                 const measureIndex = iter.CurrentMeasureIndex ?? 0;
+
+                // Track chronological played measure visits (unrolled when repeats ON)
+                const relInMeasureRv = iter.CurrentRelativeInMeasureTimestamp?.RealValue ?? 0;
+                const srcBar = sourceBarData[measureIndex] || {
+                    barNumber: measureIndex + 1,
+                    measureIndex,
+                    startTicks: sourceTicks,
+                    endTicks: sourceTicks + state.ticksPerWhole,
+                    durationRealValue: 1,
+                    numerator: 4,
+                    denominator: 4,
+                    bpm: state.baseScoreBpm,
+                };
+                const enrolledMeasureStartRv = useRepeats
+                    ? Math.max(0, realValue - relInMeasureRv)
+                    : (srcBar.startTicks / state.ticksPerWhole);
+                const measureStartTicks = realValueToTicks(enrolledMeasureStartRv);
+                const measureEndTicks = realValueToTicks(enrolledMeasureStartRv + (srcBar.durationRealValue || 1));
+
+                let curPlayBar = playedBars[playedBars.length - 1];
+                if (!curPlayBar || curPlayBar.measureIndex !== measureIndex || Math.abs(measureStartTicks - curPlayBar.startTicks) > 2) {
+                    const existingMatch = canFastRebuild
+                        ? barData.find((b) => b.measureIndex === measureIndex && Math.abs(b.startTicks - measureStartTicks) <= 4)
+                        : null;
+                    if (existingMatch) {
+                        curPlayBar = existingMatch;
+                        playedBars.push(curPlayBar);
+                    } else {
+                        const visitNum = (measureVisitCounts.get(measureIndex) || 0) + 1;
+                        measureVisitCounts.set(measureIndex, visitNum);
+                        curPlayBar = {
+                            barNumber: srcBar.barNumber,
+                            measureIndex,
+                            playBarIndex: playedBars.length,
+                            startTicks: measureStartTicks,
+                            endTicks: measureEndTicks,
+                            sourceStartTicks: srcBar.startTicks,
+                            sourceEndTicks: srcBar.endTicks,
+                            durationRealValue: srcBar.durationRealValue || 1,
+                            numerator: srcBar.numerator,
+                            denominator: srcBar.denominator,
+                            bpm: srcBar.bpm,
+                            passNumber: visitNum,
+                            totalPasses: 1,
+                        };
+                        playedBars.push(curPlayBar);
+                    }
+                }
+
+                const prevCursorStep = cursorSteps[cursorSteps.length - 1];
+                const isRepeatJump = Boolean(
+                    useRepeats &&
+                    prevCursorStep &&
+                    (
+                        iter.backJumpOccurred ||
+                        iter.forwardJumpOccurred ||
+                        measureIndex < prevCursorStep.measureIndex ||
+                        (measureIndex > prevCursorStep.measureIndex + 1 && !measureBounds[prevCursorStep.measureIndex]?.isMultiRest) ||
+                        (measureIndex === prevCursorStep.measureIndex && curPlayBar.playBarIndex !== prevCursorStep.playBarIndex)
+                    )
+                );
                 const mBounds = measureBounds[measureIndex] || {
                     isReduced: false,
                     isMultiRest: false,
@@ -2065,7 +2185,7 @@
                     const spanStart = mBounds.spanStartTicks;
                     const spanEnd = mBounds.spanEndTicks;
                     if (spanEnd > spanStart) {
-                        const frac = Math.max(0, Math.min(1, (ticks - spanStart) / (spanEnd - spanStart)));
+                        const frac = Math.max(0, Math.min(1, (sourceTicks - spanStart) / (spanEnd - spanStart)));
                         const insetLeft = Math.min(mBounds.widthPx * 0.12, 14 * effZoom);
                         const usableW = Math.max(4, mBounds.widthPx - insetLeft - 4 * effZoom);
                         stepX = mBounds.xPx + insetLeft + usableW * frac;
@@ -2180,12 +2300,22 @@
                 const hitX = clickableNotes.length > 0
                     ? (clickableNotes.reduce((sum, cn) => sum + cn.noteX, 0) / clickableNotes.length)
                     : (stepX + 6 * effZoom);
+                const measureEndX = mBounds.xPx + Math.max(4, mBounds.widthPx);
 
                 cursorSteps.push({
                     stepIdx,
                     ticks,
                     realValue,
+                    sourceRealValue,
                     measureIndex,
+                    playBarIndex: curPlayBar.playBarIndex,
+                    barNumber: curPlayBar.barNumber,
+                    measureStartTicks: curPlayBar.startTicks,
+                    measureEndTicks: curPlayBar.endTicks,
+                    sourceMeasureStartTicks: curPlayBar.sourceStartTicks,
+                    isMultiRest: Boolean(mBounds.isMultiRest),
+                    isRepeatJump,
+                    measureEndX,
                     x: stepX,
                     rawVisibleX,
                     hitX,
@@ -2218,6 +2348,39 @@
         state.currentStepIndex = 0;
 
         if (!canFastRebuild) {
+            // Finalize pass totals on unrolled playback bars and rebuild metronome beats to match exact playback timeline
+            if (useRepeats && playedBars.length > 0) {
+                for (let i = 0; i < playedBars.length; i++) {
+                    const pb = playedBars[i];
+                    pb.totalPasses = measureVisitCounts.get(pb.measureIndex) || 1;
+                }
+                barData = playedBars;
+            } else {
+                barData = sourceBarData;
+            }
+
+            metronomeBeats = [];
+            for (let i = 0; i < barData.length; i++) {
+                const b = barData[i];
+                const numerator = b.numerator || 4;
+                const denominator = b.denominator || 4;
+                const beatWhole = (numerator === 6 || numerator === 9 || numerator === 12) && denominator === 8
+                    ? 3 / 8
+                    : 1 / denominator;
+                const beatTicks = Math.max(1, Math.round(beatWhole * state.ticksPerWhole));
+                let beatPos = b.startTicks;
+                let beatIdx = 0;
+                while (beatPos < b.endTicks - 2) {
+                    metronomeBeats.push({
+                        ticks: beatPos,
+                        isDownbeat: beatIdx === 0,
+                    });
+                    beatPos += beatTicks;
+                    beatIdx++;
+                    if (beatIdx > 32) break;
+                }
+            }
+
             // Ensure any fallback-discovered parts with duplicate names are also numbered (1, 2, 3...)
             const allPartsList = Object.values(nextParts);
             const fallbackCounts = new Map();
@@ -2242,16 +2405,21 @@
             state.parts = nextParts;
             state.allScoreNotes = notes;
             state.notes = state.allScoreNotes;
+            state.sourceBarData = sourceBarData;
             state.barData = barData;
             state.metronomeBeats = metronomeBeats;
         }
 
-        // Compute horizontal end X of final barline for smooth continuous panning through the last measure
-        const lastStepX = cursorSteps.length ? cursorSteps[cursorSteps.length - 1].x : 0;
+        // Compute horizontal end X of the final played measure's barline for smooth panning through the last measure
+        // (Handles D.C. al Fine ending in the middle of the sheet as well as normal final measures!)
+        const lastStep = cursorSteps.length ? cursorSteps[cursorSteps.length - 1] : null;
+        const lastStepX = lastStep ? lastStep.x : 0;
         let scoreEndX = lastStepX + 60;
         if (measureBounds.length > 0) {
-            const lastMB = measureBounds[measureBounds.length - 1];
-            const rightPx = lastMB.xPx + lastMB.widthPx;
+            const finalMB = (lastStep && measureBounds[lastStep.measureIndex])
+                ? measureBounds[lastStep.measureIndex]
+                : measureBounds[measureBounds.length - 1];
+            const rightPx = finalMB.xPx + finalMB.widthPx;
             if (rightPx > lastStepX) {
                 scoreEndX = rightPx;
             }
@@ -2262,9 +2430,10 @@
         if (!preserveMixerSettings) {
             state.currentTicks = 0;
             state.smoothTicks = 0;
-            if (barData.length > 0) {
+            const writtenBars = getWrittenBarCount();
+            if (writtenBars > 0) {
                 state.loopStartBar = 1;
-                state.loopEndBar = Math.min(barData.length, Math.max(2, Math.min(4, barData.length)));
+                state.loopEndBar = Math.min(writtenBars, Math.max(2, Math.min(4, writtenBars)));
                 syncLoopInputsUI();
             }
         }
@@ -2323,12 +2492,17 @@
         const ultraFastStepTicks = Math.round(state.ticksPerWhole / 20); // <= 32nd & 64th notes / written-out trills
         const beatWindowTicks = Math.round(state.ticksPerWhole / 4);     // 1 quarter-note beat window
 
-        // Process contiguous measure slices
+        // Process contiguous measure visits (grouped by playBarIndex so 1-bar repeats don't merge passes)
         let segStart = 0;
         while (segStart < cursorSteps.length) {
             const mIdx = cursorSteps[segStart].measureIndex;
+            const pbIdx = cursorSteps[segStart].playBarIndex;
             let segEnd = segStart;
-            while (segEnd + 1 < cursorSteps.length && cursorSteps[segEnd + 1].measureIndex === mIdx) {
+            while (
+                segEnd + 1 < cursorSteps.length &&
+                cursorSteps[segEnd + 1].measureIndex === mIdx &&
+                cursorSteps[segEnd + 1].playBarIndex === pbIdx
+            ) {
                 segEnd++;
             }
 
@@ -2345,8 +2519,12 @@
             const insetLeft = Math.min(mBounds.widthPx * 0.12, 14 * effZoom);
             const defaultStartX = mBounds.xPx + insetLeft;
             const defaultEndX = mBounds.xPx + Math.max(insetLeft + 4, mBounds.widthPx - 4 * effZoom);
-            const spanStart = mBounds.spanStartTicks;
-            const spanEnd = Math.max(spanStart + 1, mBounds.spanEndTicks);
+            // Offset sheet span ticks by this repeat pass's enrolled offset so every pass maps cleanly to [0..1]
+            const enrolledOffsetTicks = (typeof mSteps[0].measureStartTicks === 'number' && typeof mSteps[0].sourceMeasureStartTicks === 'number')
+                ? (mSteps[0].measureStartTicks - mSteps[0].sourceMeasureStartTicks)
+                : 0;
+            const spanStart = mBounds.spanStartTicks + enrolledOffsetTicks;
+            const spanEnd = Math.max(spanStart + 1, mBounds.spanEndTicks + enrolledOffsetTicks);
 
             // 1. Collect visible notehead anchors and make them monotonically non-decreasing
             const visIndices = [];
@@ -2505,11 +2683,12 @@
             segStart = segEnd + 1;
         }
 
-        // 4. Enforce strict monotonicity across measure boundaries on the same horizontal system row
+        // 4. Enforce strict monotonicity across forward measure boundaries on the same horizontal system row
+        //    (NEVER clamp across a repeat back-jump where the cursor intentionally jumps back to an earlier measure!)
         for (let i = 1; i < cursorSteps.length; i++) {
             const prev = cursorSteps[i - 1];
             const curr = cursorSteps[i];
-            if (Math.abs(curr.y - prev.y) < 10 && curr.x < prev.x) {
+            if (!curr.isRepeatJump && curr.measureIndex >= prev.measureIndex && Math.abs(curr.y - prev.y) < 10 && curr.x < prev.x) {
                 curr.x = prev.x;
             }
         }
@@ -2583,6 +2762,149 @@
     }
 
     /**
+     * Returns all real musical repetitions in the loaded OSMD sheet, excluding OSMD's synthetic
+     * virtualOverallRepetition wrapper that exists on every score even without repeat signs.
+     */
+    function getRealRepetitions(osmd) {
+        const reps = osmd?.sheet?.Repetitions;
+        if (!Array.isArray(reps) || reps.length === 0) return [];
+        return reps.filter((rep) => {
+            if (!rep || rep.virtualOverallRepetition) return false;
+            const hasBackJump = Array.isArray(rep.BackwardJumpInstructions) && rep.BackwardJumpInstructions.length > 0;
+            const hasEndings = Array.isArray(rep.EndingParts) && rep.EndingParts.length > 0;
+            const hasForwardJump = Boolean(rep.forwardJumpInstruction);
+            return hasBackJump || hasEndings || hasForwardJump;
+        });
+    }
+
+    /**
+     * Configures OSMD's repetition handling according to `state.repeatsEnabled` & `state.repeatPlayCount`:
+     * - When OFF (default): cursor & iterator walk linearly through every measure once without jumping.
+     * - When ON: real repeat structures (|: :|, 1./2. endings, D.C., D.S., Fine, Coda) play `repeatPlayCount` times,
+     *   while OSMD's dummy virtualOverallRepetition stays skipped so non-repeated sections don't loop.
+     * Visual repeat signs and volta brackets remain rendered in both modes.
+     */
+    function configureRepetitionMode(osmd) {
+        if (!osmd) return;
+        const enableRepeats = Boolean(state.repeatsEnabled && state.scoreHasRepeats);
+        const playCount = Math.max(2, Math.min(8, parseInt(state.repeatPlayCount, 10) || 2));
+
+        if (osmd.EngravingRules) {
+            osmd.EngravingRules.CursorIgnoreRepetitions = !enableRepeats;
+        }
+        if (osmd.sheet?.Rules) {
+            osmd.sheet.Rules.CursorIgnoreRepetitions = !enableRepeats;
+        }
+        if (Array.isArray(osmd.sheet?.Repetitions)) {
+            for (const rep of osmd.sheet.Repetitions) {
+                if (!rep) continue;
+                if (typeof rep._origGetForwardJumpTargetForIteration !== 'function' && typeof rep.getForwardJumpTargetForIteration === 'function') {
+                    rep._origGetForwardJumpTargetForIteration = rep.getForwardJumpTargetForIteration.bind(rep);
+                }
+                const isVirtual = Boolean(rep.virtualOverallRepetition);
+                if (!enableRepeats || isVirtual) {
+                    rep.SkipRepetition = true;
+                    if (typeof rep.getForwardJumpTargetForIteration === 'function') {
+                        rep.getForwardJumpTargetForIteration = () => -1;
+                    }
+                } else {
+                    rep.SkipRepetition = false;
+                    if (typeof rep._origGetForwardJumpTargetForIteration === 'function') {
+                        rep.getForwardJumpTargetForIteration = rep._origGetForwardJumpTargetForIteration;
+                    }
+                    rep.UserNumberOfRepetitions = playCount;
+                }
+            }
+        }
+    }
+
+    function syncRepeatControlsUI() {
+        const showGroup = Boolean(state.scoreLoaded && state.scoreHasRepeats);
+        const isOn = Boolean(showGroup && state.repeatsEnabled);
+
+        if (dom.repeatControlGroup) {
+            dom.repeatControlGroup.hidden = !showGroup;
+            dom.repeatControlGroup.classList.toggle('is-active', isOn);
+        }
+        if (dom.repeatToggleButton) {
+            dom.repeatToggleButton.disabled = !showGroup;
+            dom.repeatToggleButton.classList.toggle('active', isOn);
+            dom.repeatToggleButton.setAttribute('aria-pressed', String(isOn));
+            dom.repeatToggleButton.title = isOn
+                ? `Score Repeats ON (${state.repeatPlayCount}×) — click to disable (R)`
+                : 'Play Score Repeats (OFF — click to enable) (R)';
+        }
+        if (dom.repeatCountSelect) {
+            dom.repeatCountSelect.hidden = !isOn;
+            dom.repeatCountSelect.disabled = !isOn;
+            dom.repeatCountSelect.value = String(Math.max(2, Math.min(8, state.repeatPlayCount || 2)));
+        }
+    }
+
+    /**
+     * Rebuilds the playback timeline (notes, cursorSteps, unrolled barData, metronome, Tone.Part)
+     * cleanly whenever the user toggles Score Repeats ON/OFF or changes the repeat count,
+     * preserving all part mixer settings, zoom, tempo, and current bar position.
+     */
+    function applyRepeatPlaybackSettings({ announce = true } = {}) {
+        if (!state.scoreLoaded || !state.osmd || !state.scoreHasRepeats) return;
+        if (state.isExportingMp3) {
+            toast('Wait for MP3 export to finish (or cancel it) before changing repeat settings', 'info', 2600);
+            syncRepeatControlsUI();
+            return;
+        }
+
+        const wasPlaying = state.isPlaying;
+        const currBarObj = getBarObjAtTicks(state.isPlaying ? state.smoothTicks : state.currentTicks);
+        const targetMeasureIdx = currBarObj ? currBarObj.measureIndex : 0;
+        const offsetInBar = currBarObj ? Math.max(0, state.currentTicks - currBarObj.startTicks) : 0;
+
+        if (wasPlaying) {
+            pausePlayback(false);
+        }
+
+        // Rebuild timeline with repeats applied while preserving every mixer/instrument/visibility/zoom setting
+        extractScoreData(true, true);
+
+        // Re-anchor saved sections and custom loop bounds cleanly onto the updated timeline
+        if (Array.isArray(state.savedSections) && state.savedSections.length > 0) {
+            state.savedSections = state.savedSections
+                .map((s) => sanitizeSavedSectionForLiveScore(s))
+                .filter(Boolean);
+            renderSavedSectionsUI();
+        }
+        if (state.loopEnabled) {
+            state.loopCustomStartTicks = null;
+            state.loopCustomEndTicks = null;
+            clearLoopNoteAnchorHighlights();
+            syncLoopInputsUI();
+        }
+
+        // Reposition cleanly onto the same written bar the user was viewing/playing
+        const matchedBar = state.barData.find((b) => b.measureIndex === targetMeasureIdx) || state.barData[0];
+        const nextTicks = matchedBar
+            ? Math.min(matchedBar.endTicks - 1, matchedBar.startTicks + offsetInBar)
+            : 0;
+        seekToTicks(Math.max(0, nextTicks), { snapScroll: true, keepPlaying: false });
+
+        syncRepeatControlsUI();
+
+        if (wasPlaying) {
+            startPlayback();
+        }
+
+        if (announce) {
+            if (state.repeatsEnabled) {
+                const writtenCount = getWrittenBarCount();
+                const playedCount = state.barData.length;
+                toast(`Repeats ON (${state.repeatPlayCount}× — ${playedCount} playback bars from ${writtenCount} written bars)`, 'info', 2800);
+            } else {
+                toast('Repeats OFF (playing straight through)', 'info', 2200);
+            }
+        }
+    }
+
+    /**
      * Rebuilds only the visual score & cursor coordinates after zoom, view mode, or part visibility re-render,
      * keeping Tone.Transport running 100% uninterrupted during active playback!
      */
@@ -2592,6 +2914,7 @@
         clearAllNoteHighlights();
         updateContinuousHorizontalPadding(true);
         syncOsmdInstrumentVisibility();
+        configureRepetitionMode(state.osmd);
         configureMultiRestMinusOneRule(state.osmd);
 
         state.osmd.setOptions({
@@ -2686,6 +3009,7 @@
             const s = state.cursorSteps[i];
             s.x *= stepRatio;
             if (typeof s.rawVisibleX === 'number') s.rawVisibleX *= stepRatio;
+            if (typeof s.measureEndX === 'number') s.measureEndX *= stepRatio;
             s.hitX *= stepRatio;
             s.y *= stepRatio;
             s.height *= stepRatio;
@@ -2775,9 +3099,20 @@
         if (!curr) return 0;
 
         const next = steps[idx + 1];
-        if (next && next.ticks > curr.ticks && next.x >= curr.x) {
+        if (next && next.ticks > curr.ticks) {
+            const isJumpTransition = Boolean(
+                next.isRepeatJump ||
+                next.measureIndex < curr.measureIndex ||
+                (next.measureIndex > curr.measureIndex + 1 && !curr.isMultiRest) ||
+                Math.abs(next.y - curr.y) > 10
+            );
             const frac = Math.max(0, Math.min(1, (nowTicks - curr.ticks) / (next.ticks - curr.ticks)));
-            return curr.x + (next.x - curr.x) * frac;
+            if (!isJumpTransition && next.x >= curr.x) {
+                return curr.x + (next.x - curr.x) * frac;
+            }
+            if (isJumpTransition && typeof curr.measureEndX === 'number' && curr.measureEndX > curr.x) {
+                return curr.x + (curr.measureEndX - curr.x) * frac;
+            }
         }
 
         // Smoothly pan through the final note/bar to the end barline
@@ -2812,7 +3147,34 @@
         const origUpdate = cursor.update;
         cursor.update = () => { };
         try {
-            if (targetIndex > state.currentStepIndex) {
+            const targetRealValue = typeof step?.realValue === 'number' ? step.realValue : null;
+            const useEnrolled = Boolean(state.repeatsEnabled && state.scoreHasRepeats);
+            const readIterRv = () => (
+                useEnrolled
+                    ? (cursor.Iterator?.CurrentEnrolledTimestamp?.RealValue ?? cursor.Iterator?.currentTimeStamp?.RealValue ?? 0)
+                    : (cursor.Iterator?.currentTimeStamp?.RealValue ?? 0)
+            );
+            if (targetRealValue !== null && cursor.Iterator) {
+                if (targetIndex < state.currentStepIndex || cursor.Iterator.EndReached) {
+                    cursor.reset();
+                }
+                let guard = 0;
+                while (
+                    !cursor.Iterator.EndReached &&
+                    readIterRv() < targetRealValue - 1e-6 &&
+                    guard < CONFIG.MAX_CURSOR_STEPS
+                ) {
+                    const prevRv = readIterRv();
+                    cursor.next();
+                    guard++;
+                    if (
+                        (!useEnrolled && cursor.Iterator.backJumpOccurred) ||
+                        readIterRv() <= prevRv + 1e-9
+                    ) {
+                        break;
+                    }
+                }
+            } else if (targetIndex > state.currentStepIndex) {
                 const delta = targetIndex - state.currentStepIndex;
                 for (let i = 0; i < delta && !cursor.Iterator.EndReached; i++) {
                     cursor.next();
@@ -3333,7 +3695,7 @@
     function stepBar(delta) {
         if (!state.barData.length) return;
         const currBarObj = getBarObjAtTicks(state.currentTicks);
-        const currIdx = currBarObj ? currBarObj.measureIndex : 0;
+        const currIdx = currBarObj ? (typeof currBarObj.playBarIndex === 'number' ? currBarObj.playBarIndex : currBarObj.measureIndex) : 0;
 
         // MuseScore feel: pressing Left mid-bar snaps to start of current bar; near start goes to previous bar
         if (delta < 0 && currBarObj && (state.currentTicks - currBarObj.startTicks) > state.ticksPerWhole * 0.25) {
@@ -3504,6 +3866,7 @@
         if (dom.viewportFloatingHud) {
             dom.viewportFloatingHud.hidden = !enabled && !state.viewportFullscreen;
         }
+        syncRepeatControlsUI();
         updatePlayPauseButtonUI();
     }
 
@@ -3560,7 +3923,7 @@
             dom.navigationSlider.value = String(Math.round(ticks));
         }
         if (dom.currentTimeDisplay) {
-            dom.currentTimeDisplay.textContent = `Bar ${getBarNumberAtTicks(ticks)}`;
+            dom.currentTimeDisplay.textContent = formatBarReadout(ticks);
         }
     }
 
@@ -3573,7 +3936,7 @@
             dom.navigationSlider.disabled = !state.scoreLoaded || state.totalMusicalTicks <= 0;
         }
         if (dom.currentTimeDisplay) {
-            dom.currentTimeDisplay.textContent = `Bar ${getBarNumberAtTicks(state.currentTicks)}`;
+            dom.currentTimeDisplay.textContent = formatBarReadout(state.currentTicks);
         }
         if (dom.totalTimeDisplay) {
             dom.totalTimeDisplay.textContent = totalBars > 0 ? `Bar ${state.barData[totalBars - 1].barNumber}` : 'Bar 1';
@@ -3614,6 +3977,9 @@
 
             const tick = document.createElement('div');
             tick.className = 'bar-tick';
+            if (state.repeatsEnabled && i > 0 && bars[i - 1].measureIndex >= bar.measureIndex) {
+                tick.classList.add('repeat-pass-tick');
+            }
             tick.style.left = `${posPct.toFixed(3)}%`;
 
             let shouldLabel = false;
@@ -3639,7 +4005,7 @@
     }
 
     function syncLoopInputsUI() {
-        const totalBars = Math.max(1, state.barData.length);
+        const totalBars = Math.max(1, getWrittenBarCount());
         if (dom.loopStartInput) {
             dom.loopStartInput.min = '1';
             dom.loopStartInput.max = String(totalBars);
@@ -3715,7 +4081,7 @@
             .toLowerCase()
             .replace(/\s+/g, '_');
         const folderFile = (dom.scoresFolderSelect?.value || '').trim().toLowerCase().replace(/\\/g, '/');
-        const numBars = state.barData.length || 0;
+        const numBars = getWrittenBarCount();
         const numParts = Object.keys(state.parts).length || 0;
 
         const keys = [`${SAVED_SECTIONS_STORAGE_PREFIX}${normTitle}`];
@@ -3738,13 +4104,15 @@
      */
     function sanitizeSavedSectionForLiveScore(item) {
         if (!item || typeof item.startBar !== 'number' || typeof item.endBar !== 'number') return null;
-        const maxBars = state.barData.length;
-        if (maxBars <= 0) return null;
+        const maxBars = getWrittenBarCount();
+        if (maxBars <= 0 || !state.barData.length) return null;
 
         const startBar = Math.max(1, Math.min(maxBars, Math.round(item.startBar)));
         const endBar = Math.max(startBar, Math.min(maxBars, Math.round(item.endBar)));
-        const sBarObj = state.barData[startBar - 1];
-        const eBarObj = state.barData[endBar - 1];
+        const sIdx = findPlayBarIndexByNumber(startBar, 0);
+        const eIdx = findPlayBarIndexByNumber(endBar, Math.max(0, sIdx));
+        const sBarObj = state.barData[sIdx];
+        const eBarObj = state.barData[Math.max(sIdx, eIdx)];
         if (!sBarObj || !eBarObj) return null;
 
         const barStartTicks = sBarObj.startTicks;
@@ -3883,8 +4251,9 @@
             }
         }
 
-        state.loopStartBar = Math.max(1, Math.min(state.barData.length, entry.startBar));
-        state.loopEndBar = Math.max(state.loopStartBar, Math.min(state.barData.length, entry.endBar));
+        const maxWrittenBars = Math.max(1, getWrittenBarCount());
+        state.loopStartBar = Math.max(1, Math.min(maxWrittenBars, entry.startBar));
+        state.loopEndBar = Math.max(state.loopStartBar, Math.min(maxWrittenBars, entry.endBar));
         if (entry.isNotePrecise && typeof entry.startTicks === 'number' && typeof entry.endTicks === 'number') {
             state.loopCustomStartTicks = Math.max(0, Math.min(state.totalMusicalTicks, entry.startTicks));
             state.loopCustomEndTicks = Math.max(state.loopCustomStartTicks + 12, Math.min(state.totalMusicalTicks, entry.endTicks));
@@ -4469,9 +4838,11 @@
      */
     function selectLoopPointOnScore({ barNumber, startTicks, endTicks, svgEl = null, source = 'shift' }) {
         if (!state.scoreLoaded || !state.barData.length) return;
-        const maxBar = state.barData[state.barData.length - 1]?.barNumber || state.barData.length;
+        const writtenBars = state.sourceBarData.length ? state.sourceBarData : state.barData;
+        const maxBar = writtenBars[writtenBars.length - 1]?.barNumber || writtenBars.length;
         const clampedBar = Math.max(1, Math.min(maxBar, barNumber));
-        const barObj = state.barData.find((b) => b.barNumber === clampedBar) || state.barData[clampedBar - 1];
+        const barIdx = findPlayBarIndexByNumber(clampedBar, 0);
+        const barObj = state.barData[barIdx] || state.barData[0];
         const ptStartTicks = typeof startTicks === 'number' ? startTicks : (barObj ? barObj.startTicks : 0);
         const ptEndTicks = typeof endTicks === 'number' ? endTicks : (barObj ? barObj.endTicks : state.totalMusicalTicks);
 
@@ -4539,7 +4910,8 @@
 
     function selectLoopBarPointOnScore(clickedBarNum) {
         if (!state.scoreLoaded || !state.barData.length) return;
-        const barObj = state.barData.find((b) => b.barNumber === clickedBarNum) || state.barData[clickedBarNum - 1];
+        const barIdx = findPlayBarIndexByNumber(clickedBarNum, 0);
+        const barObj = state.barData[barIdx] || state.barData[0];
         selectLoopPointOnScore({
             barNumber: clickedBarNum,
             startTicks: barObj ? barObj.startTicks : 0,
@@ -4797,7 +5169,8 @@
             const col = mList[mIdx];
             if (!Array.isArray(col)) continue;
 
-            const rawBarNum = state.barData[mIdx]?.barNumber ??
+            const rawBarNum = state.sourceBarData[mIdx]?.barNumber ??
+                state.barData[mIdx]?.barNumber ??
                 osmd.sheet?.SourceMeasures?.[mIdx]?.MeasureNumber ??
                 (mIdx + 1);
 
@@ -4913,7 +5286,7 @@
             if (targetMeasureIdx >= mList.length) continue;
 
             const targetCol = mList[targetMeasureIdx];
-            const targetBar = state.barData[targetMeasureIdx];
+            const targetBar = state.barData.find((b) => b.measureIndex === targetMeasureIdx) || state.sourceBarData[targetMeasureIdx];
             if (!Array.isArray(targetCol) || !targetBar) continue;
 
             // Find the exact cursor X and tick of Beat 1 (the beginning) of the -1 bar
@@ -4959,21 +5332,34 @@
                 btn.addEventListener('click', (e) => {
                     e.stopPropagation();
                     btn.hidden = true;
+                    // Pick the matching playback pass of targetMeasureIdx closest to/after currentTicks (for repeats ON)
+                    const liveTicks = state.isPlaying ? state.smoothTicks : state.currentTicks;
+                    const matchingTargetBar =
+                        state.barData.find((b) => b.measureIndex === targetMeasureIdx && b.startTicks >= liveTicks - 8) ||
+                        state.barData.find((b) => b.measureIndex === targetMeasureIdx) ||
+                        targetBar;
+                    const jumpStepIdx = getStepIndexAtTicks(matchingTargetBar.startTicks);
+                    const jumpStep = state.cursorSteps[jumpStepIdx];
+                    const jumpTicks = (jumpStep && jumpStep.measureIndex === targetMeasureIdx)
+                        ? jumpStep.ticks
+                        : matchingTargetBar.startTicks;
+
                     // If A-B Loop is active and targetBar is outside loop range, shift loop range
                     if (state.loopEnabled && state.barData.length > 0) {
                         const { startTicks: loopStart, endTicks: loopEnd } = getLoopBoundsTicks();
-                        if (firstBeatTicks < loopStart || firstBeatTicks >= loopEnd) {
+                        if (jumpTicks < loopStart || jumpTicks >= loopEnd) {
                             const span = Math.max(0, state.loopEndBar - state.loopStartBar);
+                            const maxWritten = Math.max(1, getWrittenBarCount());
                             state.loopStartBar = targetBar.barNumber;
-                            state.loopEndBar = Math.min(state.barData.length, targetBar.barNumber + span);
+                            state.loopEndBar = Math.min(maxWritten, targetBar.barNumber + span);
                             syncLoopInputsUI();
                         }
                     }
 
                     if (state.isPlaying) {
-                        seekToTicks(firstBeatTicks, { snapScroll: false, keepPlaying: true, glideCamera: true });
+                        seekToTicks(jumpTicks, { snapScroll: false, keepPlaying: true, glideCamera: true });
                     } else {
-                        seekToTicks(firstBeatTicks, { snapScroll: false, keepPlaying: false, keepViewport: true });
+                        seekToTicks(jumpTicks, { snapScroll: false, keepPlaying: false, keepViewport: true });
                     }
                     updateActiveMultiRestSkipVisibility(true);
                     toast(`Skipped multi-bar rest to Bar ${targetBar.barNumber}`);
@@ -6381,8 +6767,12 @@
         state.notes = [];
         state.allScoreNotes = [];
         state.cursorSteps = [];
+        state.sourceBarData = [];
         state.barData = [];
         state.metronomeBeats = [];
+        state.scoreHasRepeats = false;
+        state.repeatsEnabled = false;
+        state.repeatPlayCount = 2;
         state.highlightedStaffBands = [];
         state.centeredStaffBands = [];
         state.loopEnabled = false;
@@ -6436,6 +6826,13 @@
             if (osmd.EngravingRules) {
                 osmd.EngravingRules.RenderMeasureNumbers = false;
             }
+            const realReps = getRealRepetitions(osmd);
+            state.scoreHasRepeats = realReps.length > 0;
+            state.repeatsEnabled = false;
+            state.repeatPlayCount = realReps.length > 0
+                ? Math.min(8, Math.max(2, ...realReps.map((r) => r.NumberOfEndings || 2)))
+                : 2;
+            configureRepetitionMode(osmd);
             applyAutoHideKeyboardPartsOnLoad(osmd);
             configureMultiRestMinusOneRule(osmd);
             osmd.zoom = getEffectiveOsmdZoom();
@@ -6463,11 +6860,12 @@
             seekToTicks(0, { snapScroll: true, keepPlaying: false });
 
             const numParts = Object.keys(state.parts).length;
-            const numBars = state.barData.length;
+            const numBars = getWrittenBarCount();
             const summaryInstruments = [...new Set(
                 Object.values(state.parts).map((p) => INSTRUMENT_CATALOG[p.patchId]?.label || 'Piano')
             )].slice(0, 3).join(', ');
-            toast(`Loaded "${state.scoreTitle}" (${numParts} parts, ${numBars} bars — ${summaryInstruments}, Tempo ${state.tempoPercent}%)`, 'success', 3400);
+            const repeatHint = state.scoreHasRepeats ? ' · Repeats available' : '';
+            toast(`Loaded "${state.scoreTitle}" (${numParts} parts, ${numBars} bars — ${summaryInstruments}, Tempo ${state.tempoPercent}%${repeatHint})`, 'success', 3400);
         } catch (err) {
             console.error('[PYP] Error loading score:', err);
             state.osmd = null;
@@ -8149,48 +8547,66 @@
         let clickedNote = null;
 
         // 1. If the user clicked directly on a rendered VexFlow stavenote group, match it immediately
+        //    (when repeats are ON, multiple passes share the same SVG element — prefer the pass closest to current playback!)
         if (clickedSvgGroup) {
+            const matchedCandidates = [];
             for (const step of state.cursorSteps) {
                 if (!step.clickableNotes) continue;
                 const matchingNotes = step.clickableNotes.filter((cn) => cn.svgEl === clickedSvgGroup);
                 if (matchingNotes.length > 0) {
-                    bestStep = step;
-                    // If chord shares a stavenote group, pick note closest vertically to clickY
-                    let bestNoteDistY = Infinity;
-                    for (const cn of matchingNotes) {
-                        const dy = cn.noteY !== null ? Math.abs(clickY - cn.noteY) : 0;
-                        if (dy < bestNoteDistY) {
-                            bestNoteDistY = dy;
-                            clickedNote = cn;
+                    matchedCandidates.push({ step, matchingNotes });
+                    if (!state.repeatsEnabled) break;
+                }
+            }
+            if (matchedCandidates.length > 0) {
+                const refTicks = state.isPlaying ? state.smoothTicks : state.currentTicks;
+                let chosen = matchedCandidates[0];
+                if (matchedCandidates.length > 1) {
+                    let bestTickDist = Math.abs(chosen.step.ticks - refTicks);
+                    for (let i = 1; i < matchedCandidates.length; i++) {
+                        const d = Math.abs(matchedCandidates[i].step.ticks - refTicks);
+                        if (d < bestTickDist) {
+                            bestTickDist = d;
+                            chosen = matchedCandidates[i];
                         }
                     }
-                    break;
+                }
+                bestStep = chosen.step;
+                // If chord shares a stavenote group, pick note closest vertically to clickY
+                let bestNoteDistY = Infinity;
+                for (const cn of chosen.matchingNotes) {
+                    const dy = cn.noteY !== null ? Math.abs(clickY - cn.noteY) : 0;
+                    if (dy < bestNoteDistY) {
+                        bestNoteDistY = dy;
+                        clickedNote = cn;
+                    }
                 }
             }
         }
 
         // 2. Otherwise, find the closest beat step using actual notehead center X (hitX)
         if (!bestStep) {
+            const refTicks = state.isPlaying ? state.smoothTicks : state.currentTicks;
             let bestDist = Infinity;
+            let bestTickTieDist = Infinity;
             for (const step of state.cursorSteps) {
                 const stepHitX = step.hitX ?? step.x;
+                let dist;
                 if (state.continuousScrollMode) {
-                    const dist = Math.abs(stepHitX - clickX);
-                    if (dist < bestDist) {
-                        bestDist = dist;
-                        bestStep = step;
-                    }
+                    dist = Math.abs(stepHitX - clickX);
                 } else {
                     // In Page View, strongly prefer steps on the same vertical staff system
                     const stepMidY = step.y + step.height * 0.5;
                     const dy = Math.abs(stepMidY - clickY);
                     const dx = Math.abs(stepHitX - clickX);
                     const withinSystem = clickY >= (step.y - 28) && clickY <= (step.y + step.height + 28);
-                    const weightedDist = withinSystem ? dx : (dy * 12 + dx);
-                    if (weightedDist < bestDist) {
-                        bestDist = weightedDist;
-                        bestStep = step;
-                    }
+                    dist = withinSystem ? dx : (dy * 12 + dx);
+                }
+                const tickTieDist = Math.abs(step.ticks - refTicks);
+                if (dist < bestDist - 1.5 || (Math.abs(dist - bestDist) <= 1.5 && tickTieDist < bestTickTieDist)) {
+                    bestDist = dist;
+                    bestTickTieDist = tickTieDist;
+                    bestStep = step;
                 }
             }
 
@@ -8261,8 +8677,11 @@
         // When the user clicks inside a measure where visible parts have only rests (such as the 1-bar count-in
         // rest at the end of a multi-measure rest), snap to Beat 1 of that bar so they get a full count-in bar!
         const hasVisibleNoteAtStep = Boolean(bestStep.clickableNotes && bestStep.clickableNotes.length > 0);
-        const targetSeekTicks = (!hasVisibleNoteAtStep && state.barData[bestStep.measureIndex])
-            ? state.barData[bestStep.measureIndex].startTicks
+        const stepPlayBar = (typeof bestStep.playBarIndex === 'number' && state.barData[bestStep.playBarIndex])
+            ? state.barData[bestStep.playBarIndex]
+            : state.barData[bestStep.measureIndex];
+        const targetSeekTicks = (!hasVisibleNoteAtStep && stepPlayBar)
+            ? stepPlayBar.startTicks
             : bestStep.ticks;
 
         const nextStep = state.cursorSteps[bestStep.stepIdx + 1];
@@ -8281,7 +8700,7 @@
             (state.loopPickSource === 'touch' || state.loopPickSource === 'button' || state.loopPickSource === 'bar-badge')
         );
         if (forceLoopPick || event.shiftKey || isTouchOrButtonPickActive) {
-            const clickedBarNum = state.barData[bestStep.measureIndex]?.barNumber ?? getBarNumberAtTicks(targetSeekTicks);
+            const clickedBarNum = stepPlayBar?.barNumber ?? bestStep.barNumber ?? getBarNumberAtTicks(targetSeekTicks);
             const pickSource = forceLoopPick
                 ? 'touch'
                 : (event.shiftKey ? 'shift' : (state.loopPickSource || 'button'));
@@ -8910,8 +9329,12 @@
         state.notes = [];
         state.allScoreNotes = [];
         state.cursorSteps = [];
+        state.sourceBarData = [];
         state.barData = [];
         state.metronomeBeats = [];
+        state.scoreHasRepeats = false;
+        state.repeatsEnabled = false;
+        state.repeatPlayCount = 2;
         state.highlightedStaffBands = [];
         state.centeredStaffBands = [];
         state.totalMusicalTicks = 0;
@@ -9132,9 +9555,10 @@
                 if (state.loopEnabled) {
                     // Default loop to current bar + 3 bars if invalid
                     const currBarNum = getBarNumberAtTicks(state.currentTicks);
-                    if (state.loopStartBar < 1 || state.loopEndBar > state.barData.length || state.loopEndBar < state.loopStartBar) {
+                    const maxWritten = Math.max(1, getWrittenBarCount());
+                    if (state.loopStartBar < 1 || state.loopEndBar > maxWritten || state.loopEndBar < state.loopStartBar) {
                         state.loopStartBar = currBarNum;
-                        state.loopEndBar = Math.min(state.barData.length, currBarNum + 3);
+                        state.loopEndBar = Math.min(maxWritten, currBarNum + 3);
                     }
                     toast(`Loop enabled: Bars ${state.loopStartBar}–${state.loopEndBar}`);
                 } else {
@@ -9241,7 +9665,7 @@
         }
 
         const handleLoopRangeChange = () => {
-            const maxBar = Math.max(1, state.barData.length);
+            const maxBar = Math.max(1, getWrittenBarCount());
             let s = parseInt(dom.loopStartInput.value, 10) || 1;
             let e = parseInt(dom.loopEndInput.value, 10) || maxBar;
             s = Math.max(1, Math.min(maxBar, s));
@@ -9256,6 +9680,36 @@
 
         if (dom.loopStartInput) dom.loopStartInput.addEventListener('change', handleLoopRangeChange);
         if (dom.loopEndInput) dom.loopEndInput.addEventListener('change', handleLoopRangeChange);
+
+        // Score Repeats Toggle & Count Selector
+        if (dom.repeatToggleButton) {
+            dom.repeatToggleButton.addEventListener('click', () => {
+                if (!state.scoreLoaded || !state.scoreHasRepeats) return;
+                if (state.isExportingMp3) {
+                    toast('Wait for MP3 export to finish (or cancel it) before changing repeats', 'info', 2600);
+                    return;
+                }
+                state.repeatsEnabled = !state.repeatsEnabled;
+                applyRepeatPlaybackSettings({ announce: true });
+            });
+        }
+
+        if (dom.repeatCountSelect) {
+            dom.repeatCountSelect.addEventListener('change', () => {
+                if (!state.scoreLoaded || !state.scoreHasRepeats) return;
+                if (state.isExportingMp3) {
+                    toast('Wait for MP3 export to finish (or cancel it) before changing repeats', 'info', 2600);
+                    syncRepeatControlsUI();
+                    return;
+                }
+                const nextCount = Math.max(2, Math.min(8, parseInt(dom.repeatCountSelect.value, 10) || 2));
+                state.repeatPlayCount = nextCount;
+                if (!state.repeatsEnabled) {
+                    state.repeatsEnabled = true;
+                }
+                applyRepeatPlaybackSettings({ announce: true });
+            });
+        }
 
         // Metronome Toggle
         if (dom.metronomeToggleButton) {
@@ -9519,7 +9973,7 @@
                 if (!state.scoreLoaded) return;
                 const targetTicks = parseFloat(dom.navigationSlider.value) || 0;
                 if (dom.currentTimeDisplay) {
-                    dom.currentTimeDisplay.textContent = `Bar ${getBarNumberAtTicks(targetTicks)}`;
+                    dom.currentTimeDisplay.textContent = formatBarReadout(targetTicks);
                 }
                 // Move cursor cleanly on drag without audio glitches
                 const targetStep = getStepIndexAtTicks(targetTicks);
@@ -9550,7 +10004,7 @@
                     const relX = Math.max(0, Math.min(usableW, e.clientX - rect.left - 7));
                     const frac = relX / usableW;
                     const hoverTicks = frac * state.totalMusicalTicks;
-                    dom.sliderHoverTooltip.textContent = `Bar ${getBarNumberAtTicks(hoverTicks)}`;
+                    dom.sliderHoverTooltip.textContent = formatBarReadout(hoverTicks);
                     dom.sliderHoverTooltip.style.left = `${7 + relX}px`;
                     dom.sliderHoverTooltip.hidden = false;
                 });
@@ -10020,6 +10474,13 @@
                     if (state.scoreLoaded && dom.loopToggleButton) {
                         e.preventDefault();
                         dom.loopToggleButton.click();
+                    }
+                    break;
+                case 'r':
+                case 'R':
+                    if (state.scoreLoaded && state.scoreHasRepeats && dom.repeatToggleButton) {
+                        e.preventDefault();
+                        dom.repeatToggleButton.click();
                     }
                     break;
                 case 'm':

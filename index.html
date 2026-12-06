@@ -101,6 +101,31 @@
                 </button>
             </div>
 
+            <!-- Score Repeats Toggle & Count (auto-shown only when the loaded score contains repeats) -->
+            <div class="repeat-control-group" id="repeatControlGroup" hidden>
+                <button class="icon-btn toggle-btn" id="repeatToggleButton" title="Play Score Repeats (R)" aria-pressed="false" aria-label="Play score repeats">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <line x1="3.5" y1="5" x2="3.5" y2="19" stroke-width="2.4"></line>
+                        <line x1="6.8" y1="5" x2="6.8" y2="19" stroke-width="1.3"></line>
+                        <circle cx="9.5" cy="9.5" r="1.15" fill="currentColor" stroke="none"></circle>
+                        <circle cx="9.5" cy="14.5" r="1.15" fill="currentColor" stroke="none"></circle>
+                        <circle cx="14.5" cy="9.5" r="1.15" fill="currentColor" stroke="none"></circle>
+                        <circle cx="14.5" cy="14.5" r="1.15" fill="currentColor" stroke="none"></circle>
+                        <line x1="17.2" y1="5" x2="17.2" y2="19" stroke-width="1.3"></line>
+                        <line x1="20.5" y1="5" x2="20.5" y2="19" stroke-width="2.4"></line>
+                    </svg>
+                </button>
+                <select id="repeatCountSelect" class="repeat-count-select" title="Number of times to play each repeated section (e.g. 2× = play twice)" aria-label="Number of repeats" hidden>
+                    <option value="2" selected>2×</option>
+                    <option value="3">3×</option>
+                    <option value="4">4×</option>
+                    <option value="5">5×</option>
+                    <option value="6">6×</option>
+                    <option value="7">7×</option>
+                    <option value="8">8×</option>
+                </select>
+            </div>
+
             <!-- Metronome Toggle -->
             <button class="icon-btn toggle-btn" id="metronomeToggleButton" title="Toggle Metronome (M)" aria-pressed="false" aria-label="Toggle metronome">
                 <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -446,6 +471,7 @@
                 <div class="shortcut-item"><kbd>←</kbd> / <kbd>→</kbd><span>Previous / Next Bar</span></div>
                 <div class="shortcut-item"><kbd>Shift</kbd> + <kbd>←</kbd> / <kbd>→</kbd><span>Previous / Next Note (Audition)</span></div>
                 <div class="shortcut-item"><kbd>L</kbd><span>Toggle A–B Bar Loop</span></div>
+                <div class="shortcut-item"><kbd>R</kbd><span>Toggle Score Repeats</span></div>
                 <div class="shortcut-item"><kbd>M</kbd><span>Toggle Metronome</span></div>
                 <div class="shortcut-item"><kbd>+</kbd> / <kbd>-</kbd><span>Zoom In / Out</span></div>
                 <div class="shortcut-item"><kbd>0</kbd><span>Reset Zoom (100%)</span></div>

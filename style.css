@@ -476,6 +476,70 @@ select {
     border-color: rgba(13, 148, 136, 0.4);
 }
 
+/* Score Repeats Toggle & Count Pill */
+.repeat-control-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    border-radius: var(--radius-sm);
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.repeat-control-group[hidden] {
+    display: none !important;
+}
+
+.repeat-control-group.is-active {
+    background: rgba(124, 58, 237, 0.10);
+    border: 1px solid rgba(124, 58, 237, 0.35);
+    padding-right: 4px;
+}
+
+#repeatToggleButton.active {
+    background: transparent;
+    color: #6D28D9;
+    border-color: transparent;
+}
+
+.repeat-control-group:not(.is-active) #repeatToggleButton.active {
+    background: rgba(124, 58, 237, 0.12);
+    border-color: rgba(124, 58, 237, 0.38);
+}
+
+.repeat-count-select {
+    height: 24px;
+    padding: 0 4px;
+    border: 1px solid rgba(124, 58, 237, 0.38);
+    border-radius: 4px;
+    background: var(--surface);
+    color: #5B21B6;
+    font-family: var(--font-sans);
+    font-size: 11.5px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+    outline: none;
+    transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.repeat-count-select:hover {
+    border-color: #7C3AED;
+    background: #F5F3FF;
+}
+
+.repeat-count-select:focus {
+    outline: 2px solid #7C3AED;
+    outline-offset: -1px;
+}
+
+.repeat-count-select[hidden] {
+    display: none !important;
+}
+
+.bar-tick.repeat-pass-tick {
+    background: rgba(124, 58, 237, 0.55);
+}
+
 /* Primary Play/Pause Button */
 .play-pause-btn {
     position: relative;
