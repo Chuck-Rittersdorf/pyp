@@ -12,6 +12,7 @@
     const CONFIG = {
         OSMD_DRAWING_PARAMETERS: 'compacttight',
         SALAMANDER_BASE_URL: 'https://tonejs.github.io/audio/salamander/',
+        VCSL_HARPSICHORD_BASE_URL: 'https://smpldsnds.github.io/sgossner-vcsl/Chordophones/Zithers/Harpsichord,%20French/Sustains/',
         DEFAULT_BPM: 100,
         DEFAULT_TEMPO_PERCENT: 100,
         DEFAULT_PART_VOLUME: 80,
@@ -54,11 +55,34 @@
         'A7': 'A7.mp3', 'C8': 'C8.mp3',
     });
 
+    // CC0 1.0 Public Domain — Versilian Community Sample Library (VCSL) French Baroque Harpsichord
+    // Note: VCSL filenames use Yamaha octave numbering (C3 = Middle C / MIDI 60 = C4 in scientific pitch notation).
+    const VCSL_HARPSICHORD_URLS = buildUrlMap(CONFIG.VCSL_HARPSICHORD_BASE_URL, {
+        'D1':  'Harpsi2_Normal_D0_rr1_Main.m4a',
+        'G#1': 'Harpsi2_Normal_G%230_rr1_Main.m4a',
+        'C2':  'Harpsi2_Normal_C1_rr1_Main.m4a',
+        'E2':  'Harpsi2_Normal_E1_rr1_Main.m4a',
+        'G#2': 'Harpsi2_Normal_G%231_rr1_Main.m4a',
+        'C3':  'Harpsi2_Normal_C2_rr1_Main.m4a',
+        'E3':  'Harpsi2_Normal_E2_rr1_Main.m4a',
+        'G#3': 'Harpsi2_Normal_G%232_rr1_Main.m4a',
+        'C4':  'Harpsi2_Normal_C3_rr1_Main.m4a',
+        'D4':  'Harpsi2_Normal_D3_rr1_Main.m4a',
+        'F#4': 'Harpsi2_Normal_F%233_rr1_Main.m4a',
+        'A#4': 'Harpsi2_Normal_A%233_rr1_Main.m4a',
+        'C5':  'Harpsi2_Normal_C4_rr1_Main.m4a',
+        'E5':  'Harpsi2_Normal_E4_rr1_Main.m4a',
+        'G#5': 'Harpsi2_Normal_G%234_rr1_Main.m4a',
+        'A#5': 'Harpsi2_Normal_A%234_rr1_Main.m4a',
+        'C6':  'Harpsi2_Normal_C5_rr1_Main.m4a',
+    });
+
     /**
      * Instrument Catalog
-     * Strictly contains the 2 core rehearsal instruments:
-     * 1. Grand Piano (Salamander multi-sample acoustic grand)
-     * 2. Smooth Wave (Warm, pitch-accurate harmonic wave tailored for vocal rehearsal)
+     * Contains the core rehearsal instruments:
+     * 1. Grand Piano (Salamander multi-sample acoustic grand, CC-BY)
+     * 2. Harpsichord (VCSL French Baroque Harpsichord multi-sample, CC0 Public Domain)
+     * 3. Smooth Wave (Warm, pitch-accurate harmonic wave tailored for vocal rehearsal)
      */
     const INSTRUMENT_CATALOG = {
         'piano': {
@@ -70,6 +94,16 @@
             volumeDb: -1,
             durationFactor: 0.95,
             synthFamily: 'piano',
+        },
+        'harpsichord': {
+            id: 'harpsichord',
+            label: 'Harpsichord',
+            urls: VCSL_HARPSICHORD_URLS,
+            release: 0.35,
+            attack: 0.004,
+            volumeDb: -3,
+            durationFactor: 0.94,
+            synthFamily: 'harpsichord',
         },
         'wave': {
             id: 'wave',
@@ -252,7 +286,7 @@
         instrumentBuffers: {},      // { [patchId]: Tone.ToneAudioBuffers }
         instrumentLoadPromises: {}, // { [patchId]: Promise<Tone.ToneAudioBuffers | null> }
         instrumentFailed: {},       // { [patchId]: boolean }
-        soundPreset: 'piano',       // 'piano', 'harpsichord', 'wave', or 'custom'
+        soundPreset: 'auto',        // 'auto', 'piano', 'harpsichord', 'wave', or 'custom'
         concertPitchHz: CONFIG.DEFAULT_PITCH_HZ,
         masterVolume: 80,
         masterMuted: false,
@@ -370,6 +404,22 @@
 
         if (hasLyrics && !hasInstrumentalNoun) {
             return { patchId: 'piano', isVocal: true, roleTag: 'Vocal' };
+        }
+
+        // 2. Harpsichord / Cembalo / Continuo detection
+        const isExplicitHarpsichord =
+            soundId.includes('harpsichord') ||
+            soundId.includes('clavichord') ||
+            gmProg1 === 7 ||
+            /\b(harpsichord|cembalo|clavicembalo|clavecin|klavecimbel|clavichord|virginal|spinet)\b/i.test(rawText) ||
+            /^(hch|cemb)\.?$/i.test(abbrev);
+
+        const isBareContinuo =
+            (/\b(continuo|basso\s*continuo|generalbass)\b/i.test(rawText) || /^b\.?c\.?$/i.test(abbrev)) &&
+            !/\b(organ|organo|orgel|orgue|piano|pianoforte|klavier)\b/i.test(rawText);
+
+        if (isExplicitHarpsichord || isBareContinuo) {
+            return { patchId: 'harpsichord', isVocal: false, roleTag: 'Harpsichord' };
         }
 
         // Default to Grand Piano
@@ -706,6 +756,23 @@
                     volume: -12,
                 }).connect(destinationNode);
 
+            case 'harpsichord':
+                // Bright plucked baroque harpsichord fallback synth (used only if CDN samples fail/offline)
+                return new Tone.PolySynth(Tone.Synth, {
+                    maxPolyphony: 16,
+                    oscillator: {
+                        type: 'custom',
+                        partials: [1, 0.85, 0.72, 0.55, 0.42, 0.30, 0.22, 0.16, 0.10, 0.06],
+                    },
+                    envelope: {
+                        attack: 0.003,
+                        decay: 0.38,
+                        sustain: 0.12,
+                        release: 0.18,
+                    },
+                    volume: -8,
+                }).connect(destinationNode);
+
             case 'piano':
             default:
                 return new Tone.PolySynth(Tone.Synth, {
@@ -779,7 +846,7 @@
             }
             part.instrument = new Tone.Sampler({
                 urls: bufferMap,
-                attack: 0.006,
+                attack: def.attack ?? 0.006,
                 release: def.release ?? 0.5,
                 volume: def.volumeDb ?? -2,
             }).connect(targetDest);
@@ -5514,21 +5581,27 @@
             const waveImag = new Float32Array([0, 1, 0.32, 0.10, 0.03]);
             const smoothPeriodicWave = offlineCtx.createPeriodicWave(waveReal, waveImag);
 
-            // Extract decoded AudioBuffers for Salamander Grand Piano
-            const pianoSampleList = [];
-            const pianoBuffers = state.instrumentBuffers.piano;
-            if (pianoBuffers && !state.instrumentFailed.piano) {
-                for (const noteName of Object.keys(SALAMANDER_PIANO_URLS)) {
-                    if (pianoBuffers.has(noteName)) {
-                        const tBuf = pianoBuffers.get(noteName);
+            // Extract decoded AudioBuffers for all sampled instruments (Grand Piano, Harpsichord, etc.)
+            const sampledPatchMap = new Map();
+            for (const [pId, def] of Object.entries(INSTRUMENT_CATALOG)) {
+                if (!def.urls) continue;
+                const cachedBufs = state.instrumentBuffers[pId];
+                if (!cachedBufs || state.instrumentFailed[pId]) continue;
+                const list = [];
+                for (const noteName of Object.keys(def.urls)) {
+                    if (cachedBufs.has(noteName)) {
+                        const tBuf = cachedBufs.get(noteName);
                         const rawAudioBuffer = (tBuf && typeof tBuf.get === 'function') ? tBuf.get() : null;
                         if (rawAudioBuffer) {
-                            pianoSampleList.push({
+                            list.push({
                                 midi: noteNameToMidiNumber(noteName),
                                 buffer: rawAudioBuffer,
                             });
                         }
                     }
+                }
+                if (list.length > 0) {
+                    sampledPatchMap.set(pId, list);
                 }
             }
 
@@ -5614,12 +5687,13 @@
                         ? Math.min(1, (n.velocity || 0.85) * 1.15)
                         : ((n.velocity || 0.85) * 0.72);
 
-                    if (chain.patchId === 'piano' && pianoSampleList.length > 0) {
-                        // Find closest Salamander piano sample
-                        let bestSample = pianoSampleList[0];
+                    const sampleList = sampledPatchMap.get(chain.patchId);
+                    if (sampleList && sampleList.length > 0) {
+                        // Find closest sampled note for this instrument (Grand Piano or Harpsichord)
+                        let bestSample = sampleList[0];
                         let bestDist = Math.abs(n.midi - bestSample.midi);
-                        for (let s = 1; s < pianoSampleList.length; s++) {
-                            const cand = pianoSampleList[s];
+                        for (let s = 1; s < sampleList.length; s++) {
+                            const cand = sampleList[s];
                             const d = Math.abs(n.midi - cand.midi);
                             if (d < bestDist) {
                                 bestDist = d;
@@ -5632,10 +5706,12 @@
                         src.playbackRate.setValueAtTime(pitchScale * Math.pow(2, (n.midi - bestSample.midi) / 12), startSec);
 
                         const env = offlineCtx.createGain();
-                        const peakGain = noteVel * 0.88;
-                        const releaseTime = wasCutAtSliceEnd ? 0.04 : 0.42;
+                        const gainScale = chain.patchId === 'harpsichord' ? 0.72 : 0.88;
+                        const peakGain = noteVel * gainScale;
+                        const attackTime = chain.def.attack ?? 0.004;
+                        const releaseTime = wasCutAtSliceEnd ? 0.04 : (chain.patchId === 'harpsichord' ? 0.25 : 0.42);
                         env.gain.setValueAtTime(0.0001, startSec);
-                        env.gain.linearRampToValueAtTime(peakGain, startSec + 0.004);
+                        env.gain.linearRampToValueAtTime(peakGain, startSec + attackTime);
                         env.gain.setValueAtTime(peakGain, startSec + durSec);
                         env.gain.exponentialRampToValueAtTime(0.0001, startSec + durSec + releaseTime);
 
@@ -5990,12 +6066,19 @@
         if (!dom.soundSelect) return;
         const partList = Object.values(state.parts);
         if (!partList.length) {
-            dom.soundSelect.value = INSTRUMENT_CATALOG[state.soundPreset] ? state.soundPreset : 'piano';
+            dom.soundSelect.value = (state.soundPreset === 'auto' || INSTRUMENT_CATALOG[state.soundPreset])
+                ? state.soundPreset
+                : 'auto';
             return;
         }
         const firstPatch = partList[0].patchId || 'piano';
         const allSame = partList.every((p) => (p.patchId || 'piano') === firstPatch);
-        if (allSame && INSTRUMENT_CATALOG[firstPatch]) {
+        const allMatchDetected = partList.every((p) => (p.patchId || 'piano') === (p.detectedPatchId || 'piano'));
+
+        if (allMatchDetected && (!allSame || state.soundPreset === 'auto')) {
+            state.soundPreset = 'auto';
+            dom.soundSelect.value = 'auto';
+        } else if (allSame && INSTRUMENT_CATALOG[firstPatch]) {
             state.soundPreset = firstPatch;
             dom.soundSelect.value = firstPatch;
         } else {
@@ -8846,9 +8929,9 @@
         state.activeBarBaseBpm = CONFIG.DEFAULT_BPM;
         state.tempoPercent = CONFIG.DEFAULT_TEMPO_PERCENT;
         state.zoom = 1.0;
-        state.soundPreset = 'piano';
+        state.soundPreset = 'auto';
 
-        if (dom.soundSelect) dom.soundSelect.value = 'piano';
+        if (dom.soundSelect) dom.soundSelect.value = 'auto';
         if (dom.scoresFolderSelect) dom.scoresFolderSelect.value = '';
         if (dom.zoomResetBtn) dom.zoomResetBtn.textContent = '100%';
         if (dom.fileInput) dom.fileInput.value = '';
@@ -9748,10 +9831,17 @@
         if (dom.soundSelect) {
             dom.soundSelect.addEventListener('change', async () => {
                 const chosen = dom.soundSelect.value;
-                if (!INSTRUMENT_CATALOG[chosen]) return;
-                state.soundPreset = chosen;
-                for (const part of Object.values(state.parts)) {
-                    part.patchId = chosen;
+                if (chosen === 'auto') {
+                    state.soundPreset = 'auto';
+                    for (const part of Object.values(state.parts)) {
+                        part.patchId = part.detectedPatchId || 'piano';
+                    }
+                } else {
+                    if (!INSTRUMENT_CATALOG[chosen]) return;
+                    state.soundPreset = chosen;
+                    for (const part of Object.values(state.parts)) {
+                        part.patchId = chosen;
+                    }
                 }
                 renderPartMixerUI();
 
@@ -9794,8 +9884,8 @@
         // Reset Mixer button (Restores volume, mute/solo, AND default instruments!)
         if (dom.resetMixerBtn) {
             dom.resetMixerBtn.addEventListener('click', async () => {
-                state.soundPreset = 'piano';
-                if (dom.soundSelect) dom.soundSelect.value = 'piano';
+                state.soundPreset = 'auto';
+                if (dom.soundSelect) dom.soundSelect.value = 'auto';
 
                 const anyVisibilityChanged = Object.values(state.parts).some((p) => Boolean(p.hidden) !== Boolean(p.defaultHidden));
                 for (const part of Object.values(state.parts)) {
