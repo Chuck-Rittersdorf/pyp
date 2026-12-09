@@ -1359,6 +1359,7 @@ body.viewport-fullscreen .viewport-floating-hud {
     font-family: var(--font-sans);
     font-size: 12px;
     font-weight: 700;
+    line-height: 1.15;
     color: var(--text-primary);
     max-width: 110px;
     overflow: hidden;

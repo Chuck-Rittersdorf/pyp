@@ -2331,6 +2331,8 @@
 
             stabilizeCursorStepCoordinates(cursorSteps, measureBounds, effZoom);
 
+            osmd.cursor.reset();
+        } finally {
             if (!canFastRebuild && Array.isArray(osmd.sheet?.Instruments)) {
                 osmd.sheet.Instruments.forEach((inst, idx) => {
                     const pid = inst.IdString || `part_${inst.Id ?? idx}`;
@@ -2338,8 +2340,6 @@
                     if (pObj) inst.Visible = !pObj.hidden;
                 });
             }
-            osmd.cursor.reset();
-        } finally {
             osmd.cursor.update = origCursorUpdate;
         }
 
@@ -2944,6 +2944,236 @@
         }
         updateCameraForTicks(liveTicks, 0, true, false);
         updateTimelineReadout(liveTicks);
+        scheduleOverlayAlignmentRefresh();
+    }
+
+    /**
+     * Returns only the rendered OSMD score page <svg> elements inside `#osmdScoreInner`,
+     * excluding UI overlay icons such as `.my-part-arrow` SVGs.
+     */
+    function getScorePageSvgs(inner) {
+        if (!inner) return [];
+        const pageContainers = inner.querySelectorAll(':scope > div[id^="osmdCanvasPage"], :scope > div[id^="osmdSvgPage"]');
+        const svgs = [];
+        if (pageContainers.length > 0) {
+            pageContainers.forEach((div) => {
+                const svg = div.querySelector(':scope > svg') || div.querySelector('svg');
+                if (svg) svgs.push(svg);
+            });
+        } else {
+            inner.querySelectorAll(':scope > svg').forEach((svg) => svgs.push(svg));
+        }
+        return svgs;
+    }
+
+    /**
+     * Builds per-page coordinate mappers that convert VexFlow SVG viewBox coordinates
+     * and OSMD unit coordinates into exact local CSS pixels relative to `#osmdScoreInner`.
+     * Measuring the live rendered <svg> box guarantees pixel-accurate alignment across
+     * initial load, multi-page Page View, fast vector zoom, and resize/reflow.
+     */
+    function buildPageCoordinateMappers(inner, fallbackEffZoom) {
+        const effZ = fallbackEffZoom > 0 ? fallbackEffZoom : getEffectiveOsmdZoom();
+        const makeFallbackMapper = () => ({
+            svg: null,
+            svgLocalLeft: 0,
+            svgLocalTop: 0,
+            vfScaleX: effZ,
+            vfScaleY: effZ,
+            unitToPxX: 10 * effZ,
+            unitToPxY: 10 * effZ,
+            vfToLocalX: (vx) => vx * effZ,
+            vfToLocalY: (vy) => vy * effZ,
+            osmdToLocalX: (ux) => ux * 10 * effZ,
+            osmdToLocalY: (uy) => uy * 10 * effZ,
+        });
+
+        if (!inner) {
+            return () => makeFallbackMapper();
+        }
+
+        const pageSvgs = getScorePageSvgs(inner);
+        const innerRect = inner.getBoundingClientRect();
+        const rawScaleX = (inner.offsetWidth > 0 && innerRect.width > 0) ? (innerRect.width / inner.offsetWidth) : 1;
+        const rawScaleY = (inner.offsetHeight > 0 && innerRect.height > 0) ? (innerRect.height / inner.offsetHeight) : 1;
+        const localScaleX = (Number.isFinite(rawScaleX) && rawScaleX > 0.05) ? rawScaleX : 1;
+        const localScaleY = (Number.isFinite(rawScaleY) && rawScaleY > 0.05) ? rawScaleY : 1;
+
+        const mappers = pageSvgs.map((svg) => {
+            const svgRect = svg.getBoundingClientRect();
+            const vb = svg.viewBox && svg.viewBox.baseVal;
+            const vbW = (vb && vb.width > 0) ? vb.width : 0;
+            const vbH = (vb && vb.height > 0) ? vb.height : 0;
+            const vbX = vb ? (vb.x || 0) : 0;
+            const vbY = vb ? (vb.y || 0) : 0;
+
+            const parentDiv = svg.parentElement && svg.parentElement !== inner ? svg.parentElement : null;
+            const svgLocalLeft = svgRect.width > 0
+                ? ((svgRect.left - innerRect.left) / localScaleX)
+                : (parentDiv ? (parentDiv.offsetLeft || 0) : 0);
+            const svgLocalTop = svgRect.height > 0
+                ? ((svgRect.top - innerRect.top) / localScaleY)
+                : (parentDiv ? (parentDiv.offsetTop || 0) : 0);
+
+            const attrW = svg.getAttribute('width');
+            const attrH = svg.getAttribute('height');
+            const svgLocalW = svgRect.width > 0
+                ? (svgRect.width / localScaleX)
+                : ((attrW && !attrW.includes('%')) ? (parseFloat(attrW) || 0) : 0);
+            const svgLocalH = svgRect.height > 0
+                ? (svgRect.height / localScaleY)
+                : ((attrH && !attrH.includes('%')) ? (parseFloat(attrH) || 0) : 0);
+
+            const vfScaleX = (vbW > 0 && svgLocalW > 0) ? (svgLocalW / vbW) : effZ;
+            const vfScaleY = (vbH > 0 && svgLocalH > 0) ? (svgLocalH / vbH) : effZ;
+
+            return {
+                svg,
+                svgLocalLeft,
+                svgLocalTop,
+                vfScaleX,
+                vfScaleY,
+                unitToPxX: 10 * vfScaleX,
+                unitToPxY: 10 * vfScaleY,
+                vfToLocalX: (vx) => svgLocalLeft + (vx - vbX) * vfScaleX,
+                vfToLocalY: (vy) => svgLocalTop + (vy - vbY) * vfScaleY,
+                osmdToLocalX: (ux) => svgLocalLeft + (ux * 10 - vbX) * vfScaleX,
+                osmdToLocalY: (uy) => svgLocalTop + (uy * 10 - vbY) * vfScaleY,
+            };
+        });
+
+        return (pageIdx = 0) => mappers[pageIdx] || mappers[0] || makeFallbackMapper();
+    }
+
+    /**
+     * Measures the exact rendered 5-line staff geometry (top line, bottom line, vertical midpoint,
+     * and horizontal span) for an OSMD `StaffLine` in `#osmdScoreInner` CSS pixels.
+     * Prefers VexFlow's actual drawn `stave.getYForLine(0)` / `getYForLine(4)` coordinates so labels
+     * and highlight bands never drift from the drawn staff lines due to lyrics, dynamics, or margins.
+     */
+    function measureStaffLineRect(sl, mapper, fiveLineStaffUnits = 4.0) {
+        if (!sl || !mapper) return null;
+
+        let firstStave = null;
+        let lastStave = null;
+        if (Array.isArray(sl.Measures)) {
+            for (let i = 0; i < sl.Measures.length; i++) {
+                const st = sl.Measures[i]?.stave;
+                if (st && typeof st.getYForLine === 'function') {
+                    if (!firstStave) firstStave = st;
+                    lastStave = st;
+                }
+            }
+        }
+
+        const absPos = sl.PositionAndShape?.AbsolutePosition;
+        const size = sl.PositionAndShape?.Size;
+
+        let topLinePx = null;
+        let bottomLinePx = null;
+        let startXPx = null;
+        let endXPx = null;
+
+        if (firstStave) {
+            const numLines = (typeof firstStave.getNumLines === 'function' && firstStave.getNumLines() > 0)
+                ? firstStave.getNumLines()
+                : 5;
+            if (numLines >= 2) {
+                const yTop = firstStave.getYForLine(0);
+                const yBot = firstStave.getYForLine(numLines - 1);
+                if (Number.isFinite(yTop) && Number.isFinite(yBot) && yBot > yTop) {
+                    topLinePx = mapper.vfToLocalY(yTop);
+                    bottomLinePx = mapper.vfToLocalY(yBot);
+                }
+            } else {
+                const ySingle = firstStave.getYForLine(2);
+                const spacing = typeof firstStave.getSpacingBetweenLines === 'function'
+                    ? firstStave.getSpacingBetweenLines()
+                    : 10;
+                if (Number.isFinite(ySingle)) {
+                    const halfSpan = Math.max(4, spacing);
+                    topLinePx = mapper.vfToLocalY(ySingle - halfSpan);
+                    bottomLinePx = mapper.vfToLocalY(ySingle + halfSpan);
+                }
+            }
+            if (typeof firstStave.getX === 'function') {
+                const x0 = firstStave.getX();
+                if (Number.isFinite(x0)) {
+                    startXPx = mapper.vfToLocalX(x0);
+                }
+            }
+            if (lastStave && typeof lastStave.getX === 'function' && typeof lastStave.getWidth === 'function') {
+                const xEnd = lastStave.getX() + lastStave.getWidth();
+                if (Number.isFinite(xEnd)) {
+                    endXPx = mapper.vfToLocalX(xEnd);
+                }
+            }
+        }
+
+        // Fallback to OSMD graphical StaffLine line positions (`start.y`) + AbsolutePosition
+        if (topLinePx === null || bottomLinePx === null) {
+            if (!absPos || typeof absPos.y !== 'number') return null;
+            const linesArr = sl.StaffLines;
+            let topOffsetUnits = 0;
+            let spanUnits = (typeof sl.staffHeight === 'number' && sl.staffHeight > 0)
+                ? sl.staffHeight
+                : fiveLineStaffUnits;
+            if (Array.isArray(linesArr) && linesArr.length >= 2) {
+                const firstY = typeof linesArr[0]?.start?.y === 'number' ? linesArr[0].start.y : 0;
+                const lastY = typeof linesArr[linesArr.length - 1]?.start?.y === 'number'
+                    ? linesArr[linesArr.length - 1].start.y
+                    : null;
+                if (lastY !== null && lastY > firstY) {
+                    topOffsetUnits = firstY;
+                    spanUnits = lastY - firstY;
+                }
+            }
+            topLinePx = mapper.osmdToLocalY(absPos.y + topOffsetUnits);
+            bottomLinePx = mapper.osmdToLocalY(absPos.y + topOffsetUnits + spanUnits);
+        }
+
+        if (startXPx === null) {
+            if (!absPos || typeof absPos.x !== 'number') return null;
+            startXPx = mapper.osmdToLocalX(absPos.x);
+        }
+        if (endXPx === null || endXPx <= startXPx) {
+            if (absPos && size && size.width > 0) {
+                endXPx = mapper.osmdToLocalX(absPos.x + size.width);
+            } else {
+                endXPx = startXPx + 100;
+            }
+        }
+
+        const staffHeightPx = Math.max(1, bottomLinePx - topLinePx);
+        return {
+            startXPx,
+            endXPx,
+            widthPx: Math.max(1, endXPx - startXPx),
+            topLinePx,
+            bottomLinePx,
+            staffHeightPx,
+            centerY: (topLinePx + bottomLinePx) * 0.5,
+            unitToPxX: mapper.unitToPxX,
+            unitToPxY: mapper.unitToPxY,
+        };
+    }
+
+    /**
+     * Re-aligns part pointers and yellow highlight bands on the next animation frame
+     * after the browser finishes laying out the rendered score SVG and mixer drawer.
+     */
+    function scheduleOverlayAlignmentRefresh() {
+        if (state.overlayAlignmentRafId) {
+            cancelAnimationFrame(state.overlayAlignmentRafId);
+            state.overlayAlignmentRafId = null;
+        }
+        const gen = state.loadGenerationId || 0;
+        state.overlayAlignmentRafId = requestAnimationFrame(() => {
+            state.overlayAlignmentRafId = null;
+            if (!state.scoreLoaded || !state.osmd || (state.loadGenerationId || 0) !== gen) return;
+            renderStaffHighlights();
+            renderStaffStartPartPointers();
+        });
     }
 
     /**
@@ -2957,10 +3187,13 @@
         if (!inner) return;
 
         state.renderedEffZoom = getEffectiveOsmdZoom();
-        const svgs = inner.querySelectorAll('svg');
+        const svgs = getScorePageSvgs(inner);
         svgs.forEach((svg) => {
-            const w = parseFloat(svg.getAttribute('width')) || svg.clientWidth || 0;
-            const h = parseFloat(svg.getAttribute('height')) || svg.clientHeight || 0;
+            const attrW = svg.getAttribute('width');
+            const attrH = svg.getAttribute('height');
+            const rect = svg.getBoundingClientRect();
+            const w = ((attrW && !attrW.includes('%')) ? parseFloat(attrW) : 0) || rect.width || svg.clientWidth || 0;
+            const h = ((attrH && !attrH.includes('%')) ? parseFloat(attrH) : 0) || rect.height || svg.clientHeight || 0;
             if (w > 0 && h > 0) {
                 svg.dataset.baseWidth = String(w);
                 svg.dataset.baseHeight = String(h);
@@ -2987,7 +3220,7 @@
         const baseRatio = newEffZoom / baseEffZoom;
 
         // 1. Resize vector <svg> elements via viewBox scaling (100% crisp vectors, zero VexFlow re-engraving)
-        const svgs = inner.querySelectorAll('svg');
+        const svgs = getScorePageSvgs(inner);
         svgs.forEach((svg) => {
             const baseW = parseFloat(svg.dataset.baseWidth) || 0;
             const baseH = parseFloat(svg.dataset.baseHeight) || 0;
@@ -4954,7 +5187,8 @@
 
     /**
      * Collects the vertical staff bands `{ leftPx, topPx, widthPx, heightPx, centerY }`
-     * for any visible parts matching `targetPartIds`.
+     * for any visible parts matching `targetPartIds`, anchored tightly and symmetrically
+     * around the actual rendered 5-line staff in `#osmdScoreInner` CSS pixels.
      */
     function collectStaffBandsForPartIds(targetPartIds) {
         const bands = [];
@@ -4962,15 +5196,22 @@
             return bands;
         }
 
+        const box = dom.scoreDisplayArea;
+        const inner = box ? (box.querySelector('.osmd-score-inner') || box) : null;
         const osmd = state.osmd;
-        const unitToPx = 10 * getEffectiveOsmdZoom();
+        const effZoom = getEffectiveOsmdZoom();
+        const getMapper = buildPageCoordinateMappers(inner, effZoom);
+        const fiveLineStaffUnits = (typeof osmd.EngravingRules?.StaffHeight === 'number' && osmd.EngravingRules.StaffHeight > 0)
+            ? osmd.EngravingRules.StaffHeight
+            : 4.0;
 
         const staffToPartId = new Map();
         const staffIndexToPartId = [];
         if (osmd.sheet?.Instruments) {
             osmd.sheet.Instruments.forEach((inst, instIdx) => {
                 const pid = inst.IdString || `part_${inst.Id ?? instIdx}`;
-                const isVisible = inst.Visible !== false;
+                const partState = state.parts[pid];
+                const isVisible = partState ? !partState.hidden : (inst.Visible !== false);
                 if (Array.isArray(inst.Staves) && inst.Staves.length > 0) {
                     for (const st of inst.Staves) {
                         staffToPartId.set(st, pid);
@@ -4986,15 +5227,23 @@
 
         const pages = osmd.GraphicSheet?.MusicPages;
         if (Array.isArray(pages)) {
-            for (const page of pages) {
+            for (let pIdx = 0; pIdx < pages.length; pIdx++) {
+                const page = pages[pIdx];
                 const systems = page?.MusicSystems;
                 if (!Array.isArray(systems)) continue;
+                const mapper = getMapper(pIdx);
+
                 for (const system of systems) {
                     const staffLines = system?.StaffLines;
-                    if (!Array.isArray(staffLines)) continue;
+                    if (!Array.isArray(staffLines) || staffLines.length === 0) continue;
+
+                    // Pre-measure every rendered staff in this system so highlight padding never bleeds into neighbors
+                    const measured = staffLines.map((sl) => measureStaffLineRect(sl, mapper, fiveLineStaffUnits));
+
                     for (let sIdx = 0; sIdx < staffLines.length; sIdx++) {
                         const sl = staffLines[sIdx];
-                        if (!sl || !sl.PositionAndShape) continue;
+                        const rect = measured[sIdx];
+                        if (!sl || !rect) continue;
 
                         const parentInst = sl.ParentStaff?.ParentInstrument;
                         const partId = staffToPartId.get(sl.ParentStaff) ||
@@ -5003,26 +5252,37 @@
 
                         if (!partId || !targetPartIds.has(partId)) continue;
 
-                        const absPos = sl.PositionAndShape.AbsolutePosition;
-                        const size = sl.PositionAndShape.Size;
-                        if (!absPos || !size || !(size.width > 0)) continue;
+                        const idealPadY = 1.35 * rect.unitToPxY;
+                        let maxPadY = idealPadY;
+                        for (let prevIdx = sIdx - 1; prevIdx >= 0; prevIdx--) {
+                            if (measured[prevIdx]) {
+                                const gapAbove = Math.max(0, rect.topLinePx - measured[prevIdx].bottomLinePx);
+                                maxPadY = Math.min(maxPadY, gapAbove * 0.44);
+                                break;
+                            }
+                        }
+                        for (let nextIdx = sIdx + 1; nextIdx < measured.length; nextIdx++) {
+                            if (measured[nextIdx]) {
+                                const gapBelow = Math.max(0, measured[nextIdx].topLinePx - rect.bottomLinePx);
+                                maxPadY = Math.min(maxPadY, gapBelow * 0.44);
+                                break;
+                            }
+                        }
+                        const padY = Math.max(Math.min(idealPadY, Math.max(2, 0.35 * rect.unitToPxY)), maxPadY);
+                        const padX = 0.6 * rect.unitToPxX;
 
-                        const padTopUnits = 1.35;
-                        const padBottomUnits = 1.35;
-                        const padXUnits = 0.6;
-                        const staffHeightUnits = size.height > 0 ? size.height : 4.0;
-
-                        const leftPx = Math.max(0, (absPos.x - padXUnits) * unitToPx);
-                        const topPx = Math.max(0, (absPos.y - padTopUnits) * unitToPx);
-                        const widthPx = (size.width + padXUnits * 2) * unitToPx;
-                        const heightPx = (staffHeightUnits + padTopUnits + padBottomUnits) * unitToPx;
+                        const leftPx = Math.max(0, rect.startXPx - padX);
+                        const topPx = Math.max(0, rect.topLinePx - padY);
+                        const bottomPx = rect.bottomLinePx + padY;
+                        const widthPx = rect.widthPx + padX * 2;
+                        const heightPx = Math.max(4, bottomPx - topPx);
 
                         bands.push({
                             leftPx,
                             topPx,
                             widthPx,
                             heightPx,
-                            centerY: topPx + heightPx * 0.5,
+                            centerY: rect.centerY,
                         });
                     }
                 }
@@ -5031,6 +5291,7 @@
 
         // Fallback via MeasureList if MusicSystems.StaffLines was unavailable
         if (bands.length === 0 && Array.isArray(osmd.GraphicSheet?.MeasureList)) {
+            const mapper = getMapper(0);
             const mList = osmd.GraphicSheet.MeasureList;
             const rowBounds = new Map();
             for (let mIdx = 0; mIdx < mList.length; mIdx++) {
@@ -5040,31 +5301,48 @@
                     const partId = staffIndexToPartId[sIdx];
                     if (!partId || !targetPartIds.has(partId)) continue;
                     const gm = col[sIdx];
+                    const st = gm?.stave;
                     const absPos = gm?.PositionAndShape?.AbsolutePosition;
                     const size = gm?.PositionAndShape?.Size;
-                    if (!absPos || !size) continue;
-                    const key = `${sIdx}_${Math.round(absPos.y * 2)}`;
-                    const right = absPos.x + size.width;
+                    if (!st && (!absPos || !size)) continue;
+
+                    const topLinePx = (st && typeof st.getYForLine === 'function')
+                        ? mapper.vfToLocalY(st.getYForLine(0))
+                        : mapper.osmdToLocalY(absPos.y);
+                    const bottomLinePx = (st && typeof st.getYForLine === 'function')
+                        ? mapper.vfToLocalY(st.getYForLine(4))
+                        : mapper.osmdToLocalY(absPos.y + fiveLineStaffUnits);
+                    const left = (st && typeof st.getX === 'function')
+                        ? mapper.vfToLocalX(st.getX())
+                        : mapper.osmdToLocalX(absPos.x);
+                    const right = (st && typeof st.getX === 'function' && typeof st.getWidth === 'function')
+                        ? mapper.vfToLocalX(st.getX() + st.getWidth())
+                        : mapper.osmdToLocalX(absPos.x + (size?.width || 0));
+
+                    const key = `${sIdx}_${Math.round(topLinePx / 4)}`;
                     const existing = rowBounds.get(key);
                     if (!existing) {
-                        rowBounds.set(key, { minX: absPos.x, maxX: right, y: absPos.y, h: size.height || 4.0 });
+                        rowBounds.set(key, { minX: left, maxX: right, topLinePx, bottomLinePx });
                     } else {
-                        existing.minX = Math.min(existing.minX, absPos.x);
+                        existing.minX = Math.min(existing.minX, left);
                         existing.maxX = Math.max(existing.maxX, right);
                     }
                 }
             }
+            const padX = 0.6 * mapper.unitToPxX;
+            const padY = 1.35 * mapper.unitToPxY;
             for (const b of rowBounds.values()) {
-                const leftPx = Math.max(0, (b.minX - 0.6) * unitToPx);
-                const topPx = Math.max(0, (b.y - 1.35) * unitToPx);
-                const widthPx = (b.maxX - b.minX + 1.2) * unitToPx;
-                const heightPx = (b.h + 2.7) * unitToPx;
+                const leftPx = Math.max(0, b.minX - padX);
+                const topPx = Math.max(0, b.topLinePx - padY);
+                const bottomPx = b.bottomLinePx + padY;
+                const widthPx = Math.max(4, (b.maxX - b.minX) + padX * 2);
+                const heightPx = Math.max(4, bottomPx - topPx);
                 bands.push({
                     leftPx,
                     topPx,
                     widthPx,
                     heightPx,
-                    centerY: topPx + heightPx * 0.5,
+                    centerY: (b.topLinePx + b.bottomLinePx) * 0.5,
                 });
             }
         }
@@ -6212,14 +6490,16 @@
 
         const osmd = state.osmd;
         const effZoom = getEffectiveOsmdZoom();
-        const unitToPx = 10 * effZoom;
+        const getMapper = buildPageCoordinateMappers(inner, effZoom);
+        const page0Mapper = getMapper(0);
 
         const staffToPartId = new Map();
         const staffIndexToPartId = [];
         if (osmd.sheet?.Instruments) {
             osmd.sheet.Instruments.forEach((inst, instIdx) => {
                 const pid = inst.IdString || `part_${inst.Id ?? instIdx}`;
-                const isVisible = inst.Visible !== false;
+                const partState = state.parts[pid];
+                const isVisible = partState ? !partState.hidden : (inst.Visible !== false);
                 if (Array.isArray(inst.Staves) && inst.Staves.length > 0) {
                     for (const st of inst.Staves) {
                         staffToPartId.set(st, pid);
@@ -6244,7 +6524,7 @@
         if (firstSystem && Array.isArray(firstSystem.StaffLines) && firstSystem.StaffLines.length > 0) {
             for (let sIdx = 0; sIdx < firstSystem.StaffLines.length; sIdx++) {
                 const sl = firstSystem.StaffLines[sIdx];
-                if (!sl || !sl.PositionAndShape) continue;
+                if (!sl) continue;
 
                 const parentInst = sl.ParentStaff?.ParentInstrument;
                 const partId = staffToPartId.get(sl.ParentStaff) ||
@@ -6255,22 +6535,15 @@
                 const part = state.parts[partId];
                 if (!part || part.hidden) continue;
 
-                const absPos = sl.PositionAndShape.AbsolutePosition;
-                if (!absPos || typeof absPos.x !== 'number' || typeof absPos.y !== 'number') continue;
-
-                // Use the actual 5-line staff height (4.0 units from top line to bottom line),
-                // NOT size.height (which includes bottom lyrics, dynamics, and inter-staff whitespace)
-                const linesArr = sl.StaffLines;
-                const lineSpanUnits = (Array.isArray(linesArr) && linesArr.length >= 5 && typeof linesArr[4]?.Position?.y === 'number' && linesArr[4].Position.y > 0)
-                    ? linesArr[4].Position.y
-                    : fiveLineStaffUnits;
+                const rect = measureStaffLineRect(sl, page0Mapper, fiveLineStaffUnits);
+                if (!rect) continue;
 
                 seenPartIds.add(partId);
                 entries.push({
                     part,
-                    staffStartX: absPos.x * unitToPx,
-                    staffTopY: absPos.y * unitToPx,
-                    staffHeightPx: lineSpanUnits * unitToPx,
+                    staffStartX: rect.startXPx,
+                    centerAnchorY: rect.centerY,
+                    effScaleX: page0Mapper.vfScaleX || effZoom,
                 });
             }
         } else if (Array.isArray(osmd.GraphicSheet?.MeasureList?.[0])) {
@@ -6282,15 +6555,32 @@
                 const part = state.parts[partId];
                 if (!part || part.hidden) continue;
 
+                const st = gm.stave;
                 const absPos = gm.PositionAndShape?.AbsolutePosition;
-                if (!absPos || typeof absPos.x !== 'number' || typeof absPos.y !== 'number') continue;
+                let staffStartX = null;
+                let centerAnchorY = null;
+                if (st && typeof st.getYForLine === 'function') {
+                    const yTop = st.getYForLine(0);
+                    const yBot = st.getYForLine(4);
+                    if (Number.isFinite(yTop) && Number.isFinite(yBot)) {
+                        centerAnchorY = page0Mapper.vfToLocalY((yTop + yBot) * 0.5);
+                    }
+                    if (typeof st.getX === 'function' && Number.isFinite(st.getX())) {
+                        staffStartX = page0Mapper.vfToLocalX(st.getX());
+                    }
+                }
+                if (centerAnchorY === null || staffStartX === null) {
+                    if (!absPos || typeof absPos.x !== 'number' || typeof absPos.y !== 'number') continue;
+                    if (staffStartX === null) staffStartX = page0Mapper.osmdToLocalX(absPos.x);
+                    if (centerAnchorY === null) centerAnchorY = page0Mapper.osmdToLocalY(absPos.y + fiveLineStaffUnits * 0.5);
+                }
 
                 seenPartIds.add(partId);
                 entries.push({
                     part,
-                    staffStartX: absPos.x * unitToPx,
-                    staffTopY: absPos.y * unitToPx,
-                    staffHeightPx: fiveLineStaffUnits * unitToPx,
+                    staffStartX,
+                    centerAnchorY,
+                    effScaleX: page0Mapper.vfScaleX || effZoom,
                 });
             }
         }
@@ -6302,12 +6592,11 @@
         const minRightAnchorX = Math.max(4, 180 - padLeft);
 
         for (const item of entries) {
-            const { part, staffStartX, staffTopY, staffHeightPx } = item;
+            const { part, staffStartX, centerAnchorY, effScaleX } = item;
             const isHighlighted = Boolean(part.highlighted);
 
-            // Position right in front of the beginning of the staff, vertically centered on the 5-line staff
-            const rightAnchorX = Math.max(minRightAnchorX, staffStartX - 6 * effZoom);
-            const centerAnchorY = staffTopY + staffHeightPx * 0.5;
+            // Position right in front of the beginning of the staff, vertically centered on the exact 5-line staff
+            const rightAnchorX = Math.max(minRightAnchorX, staffStartX - 6 * effScaleX);
 
             const group = document.createElement('div');
             group.className = `staff-start-part-group${isHighlighted ? ' active' : ''}`;
@@ -6854,10 +7143,20 @@
                 window.PYP_UX.setMixerExpanded(true);
             }
 
-            // Ensure cursor and centered camera are locked at step 0 (Bar 1, Beat 1)
+            // Ensure cursor, overlays, and centered camera are locked using final post-mixer layout
             updateContinuousHorizontalPadding(false);
+            renderStaffHighlights();
+            renderStaffStartPartPointers();
             updateVerticalCenteringForHighlight(true, 1 / 60, true);
             seekToTicks(0, { snapScroll: true, keepPlaying: false });
+            scheduleOverlayAlignmentRefresh();
+            if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === 'function') {
+                document.fonts.ready.then(() => {
+                    if (loadGen === state.loadGenerationId && state.scoreLoaded && state.osmd) {
+                        scheduleOverlayAlignmentRefresh();
+                    }
+                });
+            }
 
             const numParts = Object.keys(state.parts).length;
             const numBars = getWrittenBarCount();
@@ -10401,8 +10700,15 @@
                 renderBarTickMarks();
                 updateLoopTrackHighlight();
                 if (state.scoreLoaded && dom.scoreDisplayArea) {
+                    const targetEffZoom = getEffectiveOsmdZoom();
+                    const currentEffZoom = state.osmd?.zoom || state.renderedEffZoom || targetEffZoom;
+                    if (Math.abs(targetEffZoom - currentEffZoom) > 0.005) {
+                        applyFastVectorZoom(currentEffZoom, targetEffZoom);
+                    }
                     if (state.continuousScrollMode) {
                         updateContinuousHorizontalPadding(false);
+                        renderStaffHighlights();
+                        renderStaffStartPartPointers();
                         updateVerticalCenteringForHighlight(true, 1 / 60, false);
                         updateCameraForTicks(state.isPlaying ? state.smoothTicks : state.currentTicks, 0, true);
                     } else {
@@ -10411,6 +10717,8 @@
                             lastBoxWidth = newW;
                             reRenderScorePreservingState();
                         } else {
+                            renderStaffHighlights();
+                            renderStaffStartPartPointers();
                             updateVerticalCenteringForHighlight(true, 1 / 60, false);
                         }
                     }
