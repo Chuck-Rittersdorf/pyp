@@ -1547,6 +1547,10 @@ body.viewport-fullscreen .viewport-floating-hud {
     align-items: stretch;
 }
 
+.empty-state-split.no-scores-list {
+    grid-template-columns: minmax(0, 1fr);
+}
+
 .empty-state-left {
     display: flex;
     flex-direction: column;

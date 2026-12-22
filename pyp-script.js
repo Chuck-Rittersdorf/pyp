@@ -8319,20 +8319,9 @@
     // 'SCORES' FOLDER & SUBFOLDER CATALOG & LOADER
     // ===========================================
 
-    const DEFAULT_SCORES_FOLDER_FILES = [
-        'BWV110_01_Chorus_Unser_Mund_sei_voll_Lachens.mxl',
-        'BWV110_07_Choral_ Alleluja!_Alleluja!.mxl',
-        'BWV248_01_jauchzet_frohlocket_johann_sebastian_bach.mxl',
-        'Johann Kuhnau Magnificat/01_Magnifcat_anima_mea.mxl',
-        'Johann Kuhnau Magnificat/04_Quia_fecit_mihi_magna.mxl',
-        'Johann Kuhnau Magnificat/06_Fecit_potentiam.mxl',
-        'Johann Kuhnau Magnificat/08_Sicut locutus est.mxl',
-        'Johann Kuhnau Magnificat/10_Sicut_erat_in_principio.mxl',
-    ];
+    const DEFAULT_SCORES_FOLDER_FILES = [];
 
-    const KNOWN_SCORE_SUBFOLDERS = [
-        'Johann Kuhnau Magnificat',
-    ];
+    const KNOWN_SCORE_SUBFOLDERS = [];
 
     function extractFolderFromRelPath(relPath) {
         const normalized = String(relPath || '').replace(/\\/g, '/').replace(/^Scores\//i, '');
@@ -8413,8 +8402,9 @@
             return Array.from(entriesByFile.values());
         }
 
-        // 2. Otherwise use pre-bundled manifest entries (works on file:// and static hosts)
-        if (manifestByFile.size > 0) {
+        // 2. Otherwise use pre-bundled manifest entries (works on file:// and static hosts).
+        //    An explicit empty array in scores-manifest.js means the Scores folder was intentionally cleared.
+        if (Array.isArray(window.PYP_SCORES_MANIFEST) || manifestByFile.size > 0) {
             for (const [norm, item] of manifestByFile.entries()) {
                 registerEntry(norm, item);
             }
@@ -8590,9 +8580,11 @@
         }
 
         // 1. Top Toolbar dropdown (User uploaded playlists first, then built-in Scores folder)
+        const hasAnyListedScores = entries.length > 0 || userEntries.length > 0;
         if (dom.scoresFolderSelect) {
             const currentVal = dom.scoresFolderSelect.value;
             dom.scoresFolderSelect.innerHTML = '';
+            dom.scoresFolderSelect.hidden = !hasAnyListedScores;
 
             const placeholderOpt = document.createElement('option');
             placeholderOpt.value = '';
@@ -8658,13 +8650,19 @@
         // 2. Welcome Screen Scores Folder list (Uploaded folders at top, then built-in scores)
         const sectionEl = document.getElementById('welcomeScoresFolderSection');
         const listEl = document.getElementById('welcomeScoresFolderList');
+        const rightColEl = sectionEl ? sectionEl.closest('.empty-state-right') : null;
+        const splitEl = sectionEl ? sectionEl.closest('.empty-state-split') : null;
         if (sectionEl && listEl) {
             listEl.innerHTML = '';
-            if (entries.length === 0 && userEntries.length === 0) {
+            if (!hasAnyListedScores) {
                 sectionEl.hidden = true;
+                if (rightColEl) rightColEl.hidden = true;
+                if (splitEl) splitEl.classList.add('no-scores-list');
                 return;
             }
             sectionEl.hidden = false;
+            if (rightColEl) rightColEl.hidden = false;
+            if (splitEl) splitEl.classList.remove('no-scores-list');
             const frag = document.createDocumentFragment();
 
             const createMusicIconSvg = () => {
