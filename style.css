@@ -1485,6 +1485,30 @@ body.viewport-fullscreen .viewport-floating-hud {
     transform: translateY(1.5px);
 }
 
+/* Highlighted-part 3+ empty-bar skip pill: left-anchored at the active empty bar with a forward arrow */
+.multirest-skip-btn.highlighted-rest-skip-btn {
+    transform: translate(0, -100%);
+    border-color: rgba(202, 138, 4, 0.58);
+    background: rgba(254, 249, 195, 0.96);
+    color: #854D0E;
+}
+
+.multirest-skip-btn.highlighted-rest-skip-btn:hover {
+    background: #FEF08A;
+    border-color: #CA8A04;
+    color: #713F12;
+    box-shadow: 0 2px 8px rgba(202, 138, 4, 0.28);
+    transform: translate(1.5px, -100%);
+}
+
+.multirest-skip-btn.highlighted-rest-skip-btn:active {
+    transform: translate(0, -100%) scale(0.96);
+}
+
+.multirest-skip-btn.highlighted-rest-skip-btn:hover .skip-rest-arrow-right {
+    transform: translateX(1.5px);
+}
+
 /* Loading message inside score box */
 .score-loading-state {
     display: flex;

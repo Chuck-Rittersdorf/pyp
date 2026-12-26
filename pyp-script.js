@@ -243,6 +243,7 @@
         isCameraGliding: false,
         highlightedStaffBands: [],
         centeredStaffBands: [],
+        highlightedRestRuns: [],
         audioReadyPromise: null,
         auditionRestoreTimer: null,
         activeAuditionPartId: null,
@@ -280,7 +281,7 @@
         loopCustomStartTicks: null, // Exact note-A onset tick when selected on the score
         loopCustomEndTicks: null,   // Exact note-B end tick (onset + duration) when selected on the score
         loopPickMode: null,         // null | 'awaiting-start' | 'awaiting-end'
-        loopPickSource: null,       // null | 'shift' | 'touch' | 'button' | 'bar-badge'
+        loopPickSource: null,       // null | 'shift' | 'touch' | 'button'
         loopPickAnchor: null,       // { barNumber, startTicks, endTicks, svgEl }
         loopPickAnchorBar: null,    // 1-based bar number for point A while awaiting point B
         loopAnchorSvgA: null,
@@ -2721,6 +2722,33 @@
     }
 
     /**
+     * Checks whether a SourceMeasure contains any non-rest notes belonging to any instrument in `targetInstruments`.
+     */
+    function sourceMeasureHasNotesForPart(sm, targetInstruments) {
+        if (!sm || !targetInstruments || targetInstruments.size === 0 || !Array.isArray(sm.VerticalSourceStaffEntryContainers)) {
+            return false;
+        }
+        for (const container of sm.VerticalSourceStaffEntryContainers) {
+            if (!container || !Array.isArray(container.StaffEntries)) continue;
+            for (const se of container.StaffEntries) {
+                if (!se || !se.ParentStaff) continue;
+                const inst = se.ParentStaff.ParentInstrument;
+                if (!inst || !targetInstruments.has(inst)) continue;
+                if (!Array.isArray(se.VoiceEntries)) continue;
+                for (const ve of se.VoiceEntries) {
+                    if (!ve || !Array.isArray(ve.Notes)) continue;
+                    for (const note of ve.Notes) {
+                        if (note && typeof note.isRest === 'function' && !note.isRest()) {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
      * Configures OSMD's multi-measure rest generator so that whenever a multi-bar rest precedes a measure
      * where visible parts have notes again, the final bar of the rest is left expanded as a standalone 1-bar rest
      * ("multi-bar rest minus one at the end"). This gives singers a full count-in bar before their entry.
@@ -5093,7 +5121,7 @@
             syncLoopPickBannerUI();
 
             seekToTicks(ptStartTicks, { snapScroll: false, keepPlaying: state.isPlaying, keepViewport: !state.isPlaying });
-            const nextActionHint = source === 'shift' ? 'Shift+Click second note (B)' : 'tap second note (B)';
+            const nextActionHint = source === 'shift' ? 'Shift+Click second note or bar (B)' : 'tap second note or bar (B)';
             toast(`Loop Start (A) set in Bar ${clampedBar} — ${nextActionHint}`, 'info', 2800);
         } else {
             // Set Point B (Complete Note-Precise A-B Loop)
@@ -5141,7 +5169,7 @@
         }
     }
 
-    function selectLoopBarPointOnScore(clickedBarNum) {
+    function selectLoopBarPointOnScore(clickedBarNum, source = 'shift') {
         if (!state.scoreLoaded || !state.barData.length) return;
         const barIdx = findPlayBarIndexByNumber(clickedBarNum, 0);
         const barObj = state.barData[barIdx] || state.barData[0];
@@ -5150,7 +5178,7 @@
             startTicks: barObj ? barObj.startTicks : 0,
             endTicks: barObj ? barObj.endTicks : state.totalMusicalTicks,
             svgEl: null,
-            source: 'bar-badge',
+            source,
         });
     }
 
@@ -5467,13 +5495,44 @@
                 badge.className = 'staff-bar-number';
                 badge.dataset.barNumber = String(rawBarNum);
                 badge.textContent = String(rawBarNum);
-                badge.title = `Bar ${rawBarNum} — Click/tap two bar numbers (or Shift+Click / Long-Press notes) to set A–B Loop`;
+                badge.title = `Bar ${rawBarNum} — Shift+Click to set A–B Loop (Click to jump to bar)`;
                 badge.style.left = `${leftPx.toFixed(1)}px`;
                 badge.style.top = `${topPx.toFixed(1)}px`;
                 badge.style.fontSize = `${fontSizePx}px`;
                 badge.addEventListener('click', (e) => {
                     e.stopPropagation();
-                    selectLoopBarPointOnScore(rawBarNum);
+                    const isTouchOrButtonPickActive = Boolean(
+                        state.loopPickMode &&
+                        (state.loopPickSource === 'touch' || state.loopPickSource === 'button')
+                    );
+                    if (e.shiftKey || isTouchOrButtonPickActive) {
+                        selectLoopBarPointOnScore(rawBarNum, e.shiftKey ? 'shift' : (state.loopPickSource || 'button'));
+                        return;
+                    }
+                    // Plain click on a bar number: never start or modify an A–B loop; behave like clicking the bar
+                    if (state.loopPickMode) {
+                        cancelLoopPickMode();
+                    }
+                    if (state.loopEnabled) {
+                        if (state.melismaTrainerEnabled) {
+                            toggleMelismaTrainer(false);
+                        }
+                        state.loopEnabled = false;
+                        state.loopCustomStartTicks = null;
+                        state.loopCustomEndTicks = null;
+                        clearLoopNoteAnchorHighlights();
+                        syncLoopInputsUI();
+                        toast('Loop OFF');
+                    }
+                    const barIdx = findPlayBarIndexByNumber(rawBarNum, 0);
+                    const barObj = state.barData[barIdx] || state.sourceBarData[mIdx];
+                    if (barObj) {
+                        if (state.isPlaying) {
+                            seekToTicks(barObj.startTicks, { snapScroll: false, keepPlaying: true, glideCamera: true });
+                        } else {
+                            seekToTicks(barObj.startTicks, { snapScroll: false, keepPlaying: false, keepViewport: true });
+                        }
+                    }
                 });
                 frag.appendChild(badge);
             }
@@ -5484,9 +5543,54 @@
     }
 
     /**
-     * Renders an interactive "Click to skip ahead ↓" arrow badge above the count-in bar
-     * at the end of every compactified multi-measure rest so users know they can click
-     * that bar (or the arrow badge itself) to skip straight to the bar before the entry.
+     * Jumps cleanly to Beat 1 of `targetMeasureIdx` (matching the next playback pass when repeats are ON),
+     * shifting any active A–B loop window if needed, and refreshes rest-skip badges.
+     */
+    function skipToRestTargetBar(targetMeasureIdx, fallbackTargetBar, toastMessage) {
+        const liveTicks = state.isPlaying ? state.smoothTicks : state.currentTicks;
+        const matchingTargetBar =
+            state.barData.find((b) => b.measureIndex === targetMeasureIdx && b.startTicks >= liveTicks - 8) ||
+            state.barData.find((b) => b.measureIndex === targetMeasureIdx) ||
+            fallbackTargetBar;
+        if (!matchingTargetBar) return;
+
+        const jumpStepIdx = getStepIndexAtTicks(matchingTargetBar.startTicks);
+        const jumpStep = state.cursorSteps[jumpStepIdx];
+        const jumpTicks = (jumpStep && jumpStep.measureIndex === targetMeasureIdx)
+            ? jumpStep.ticks
+            : matchingTargetBar.startTicks;
+
+        // If A-B Loop is active and targetBar is outside loop range, shift loop range
+        if (state.loopEnabled && state.barData.length > 0) {
+            const { startTicks: loopStart, endTicks: loopEnd } = getLoopBoundsTicks();
+            if (jumpTicks < loopStart || jumpTicks >= loopEnd) {
+                const span = Math.max(0, state.loopEndBar - state.loopStartBar);
+                const maxWritten = Math.max(1, getWrittenBarCount());
+                state.loopStartBar = matchingTargetBar.barNumber;
+                state.loopEndBar = Math.min(maxWritten, matchingTargetBar.barNumber + span);
+                state.loopCustomStartTicks = null;
+                state.loopCustomEndTicks = null;
+                clearLoopNoteAnchorHighlights();
+                syncLoopInputsUI();
+            }
+        }
+
+        if (state.isPlaying) {
+            seekToTicks(jumpTicks, { snapScroll: false, keepPlaying: true, glideCamera: true });
+        } else {
+            seekToTicks(jumpTicks, { snapScroll: false, keepPlaying: false, keepViewport: true });
+        }
+        updateActiveMultiRestSkipVisibility(true);
+        if (toastMessage) {
+            toast(toastMessage);
+        }
+    }
+
+    /**
+     * Renders interactive skip badges for:
+     * 1. Compactified full-score multi-measure rests ("Click to skip ahead ↓" above the count-in bar).
+     * 2. A highlighted part with 3+ consecutive empty bars ("Skip to bar N →" above the highlighted staff
+     *    while the cursor is inside that rest, jumping to Beat 1 of the bar before continuation).
      */
     function renderMultiRestSkipPointers() {
         const box = dom.scoreDisplayArea;
@@ -5495,6 +5599,7 @@
 
         let layer = inner.querySelector('.multirest-skip-layer');
         if (!state.scoreLoaded || !state.osmd) {
+            state.highlightedRestRuns = [];
             if (layer) layer.remove();
             return;
         }
@@ -5509,18 +5614,29 @@
 
         const osmd = state.osmd;
         const mList = osmd.GraphicSheet?.MeasureList;
-        if (!Array.isArray(mList) || mList.length === 0) return;
+        if (!Array.isArray(mList) || mList.length === 0) {
+            state.highlightedRestRuns = [];
+            return;
+        }
 
         const effZoom = getEffectiveOsmdZoom();
         const unitToPx = 10 * effZoom;
 
-        // Map visible staff index -> partId so we can place the badge on the top visible staff
-        // plus any currently highlighted ('H') or centered ('C') part's staff
+        // Map visible staff index -> partId and partId -> OSMD Instrument objects
         const staffIndexToPartId = [];
+        const partIdToInstruments = new Map();
+        const partIdToFirstStaffIdx = new Map();
         if (osmd.sheet?.Instruments) {
             osmd.sheet.Instruments.forEach((inst, instIdx) => {
                 const pid = inst.IdString || `part_${inst.Id ?? instIdx}`;
+                if (!partIdToInstruments.has(pid)) {
+                    partIdToInstruments.set(pid, new Set());
+                }
+                partIdToInstruments.get(pid).add(inst);
                 if (inst.Visible === false) return;
+                if (!partIdToFirstStaffIdx.has(pid)) {
+                    partIdToFirstStaffIdx.set(pid, staffIndexToPartId.length);
+                }
                 if (Array.isArray(inst.Staves) && inst.Staves.length > 0) {
                     for (let i = 0; i < inst.Staves.length; i++) {
                         staffIndexToPartId.push(pid);
@@ -5539,6 +5655,49 @@
                 targetStaffIndices.add(sIdx);
             }
         }
+
+        // Precompute runs of 3+ consecutive empty bars for any highlighted visible part
+        const highlightedRestRuns = [];
+        const sourceMeasures = osmd.sheet?.SourceMeasures || [];
+        const highlightedParts = Object.values(state.parts).filter((p) => p.highlighted && !p.hidden);
+        for (const hPart of highlightedParts) {
+            const instSet = partIdToInstruments.get(hPart.id);
+            const firstStaffIdx = partIdToFirstStaffIdx.get(hPart.id);
+            if (!instSet || firstStaffIdx === undefined) continue;
+
+            const totalM = Math.min(mList.length, sourceMeasures.length);
+            let runStart = -1;
+            for (let mIdx = 0; mIdx <= totalM; mIdx++) {
+                const isEmpty = mIdx < totalM && !sourceMeasureHasNotesForPart(sourceMeasures[mIdx], instSet);
+                if (isEmpty && runStart === -1) {
+                    runStart = mIdx;
+                } else if (!isEmpty && runStart !== -1) {
+                    const runEnd = mIdx - 1;
+                    const count = runEnd - runStart + 1;
+                    const hasContinuation = mIdx < totalM; // Entry occurs at mIdx = runEnd + 1
+                    if (count >= 3 && hasContinuation) {
+                        const targetM = runEnd; // 1 bar before continuation
+                        const targetBar = state.barData.find((b) => b.measureIndex === targetM) || state.sourceBarData[targetM];
+                        if (targetBar) {
+                            highlightedRestRuns.push({
+                                partId: hPart.id,
+                                partName: hPart.name,
+                                staffIdx: firstStaffIdx,
+                                startM: runStart,
+                                endM: runEnd,
+                                visibleEndM: runEnd - 1,
+                                targetM,
+                                targetBarNumber: targetBar.barNumber,
+                                targetBar,
+                                count,
+                            });
+                        }
+                    }
+                    runStart = -1;
+                }
+            }
+        }
+        state.highlightedRestRuns = highlightedRestRuns;
 
         const frag = document.createDocumentFragment();
 
@@ -5567,12 +5726,9 @@
             const targetBar = state.barData.find((b) => b.measureIndex === targetMeasureIdx) || state.sourceBarData[targetMeasureIdx];
             if (!Array.isArray(targetCol) || !targetBar) continue;
 
-            // Find the exact cursor X and tick of Beat 1 (the beginning) of the -1 bar
+            // Find the exact cursor X of Beat 1 (the beginning) of the -1 bar
             const firstBeatStepIdx = getStepIndexAtTicks(targetBar.startTicks);
             const firstBeatStep = state.cursorSteps[firstBeatStepIdx];
-            const firstBeatTicks = (firstBeatStep && firstBeatStep.measureIndex === targetMeasureIdx)
-                ? firstBeatStep.ticks
-                : targetBar.startTicks;
 
             for (const sIdx of targetStaffIndices) {
                 const targetGm = targetCol[sIdx];
@@ -5594,6 +5750,7 @@
                 btn.className = 'multirest-skip-btn';
                 btn.dataset.restStartMeasure = String(mIdx);
                 btn.dataset.restEndMeasure = String(mIdx + multiRestCount - 1);
+                btn.dataset.targetMeasure = String(targetMeasureIdx);
                 btn.hidden = true;
                 btn.title = `Skip ${multiRestCount}-bar rest directly to beat 1 of Bar ${targetBar.barNumber}`;
                 btn.style.left = `${firstBeatX.toFixed(1)}px`;
@@ -5610,41 +5767,42 @@
                 btn.addEventListener('click', (e) => {
                     e.stopPropagation();
                     btn.hidden = true;
-                    // Pick the matching playback pass of targetMeasureIdx closest to/after currentTicks (for repeats ON)
-                    const liveTicks = state.isPlaying ? state.smoothTicks : state.currentTicks;
-                    const matchingTargetBar =
-                        state.barData.find((b) => b.measureIndex === targetMeasureIdx && b.startTicks >= liveTicks - 8) ||
-                        state.barData.find((b) => b.measureIndex === targetMeasureIdx) ||
-                        targetBar;
-                    const jumpStepIdx = getStepIndexAtTicks(matchingTargetBar.startTicks);
-                    const jumpStep = state.cursorSteps[jumpStepIdx];
-                    const jumpTicks = (jumpStep && jumpStep.measureIndex === targetMeasureIdx)
-                        ? jumpStep.ticks
-                        : matchingTargetBar.startTicks;
-
-                    // If A-B Loop is active and targetBar is outside loop range, shift loop range
-                    if (state.loopEnabled && state.barData.length > 0) {
-                        const { startTicks: loopStart, endTicks: loopEnd } = getLoopBoundsTicks();
-                        if (jumpTicks < loopStart || jumpTicks >= loopEnd) {
-                            const span = Math.max(0, state.loopEndBar - state.loopStartBar);
-                            const maxWritten = Math.max(1, getWrittenBarCount());
-                            state.loopStartBar = targetBar.barNumber;
-                            state.loopEndBar = Math.min(maxWritten, targetBar.barNumber + span);
-                            syncLoopInputsUI();
-                        }
-                    }
-
-                    if (state.isPlaying) {
-                        seekToTicks(jumpTicks, { snapScroll: false, keepPlaying: true, glideCamera: true });
-                    } else {
-                        seekToTicks(jumpTicks, { snapScroll: false, keepPlaying: false, keepViewport: true });
-                    }
-                    updateActiveMultiRestSkipVisibility(true);
-                    toast(`Skipped multi-bar rest to Bar ${targetBar.barNumber}`);
+                    skipToRestTargetBar(
+                        targetMeasureIdx,
+                        targetBar,
+                        `Skipped multi-bar rest to Bar ${targetBar.barNumber}`
+                    );
                 });
 
                 frag.appendChild(btn);
             }
+        }
+
+        // Reusable dynamic skip pill for a highlighted part's 3+ bar rest
+        if (highlightedRestRuns.length > 0) {
+            const hlBtn = document.createElement('button');
+            hlBtn.type = 'button';
+            hlBtn.className = 'multirest-skip-btn highlighted-rest-skip-btn';
+            hlBtn.hidden = true;
+            hlBtn.innerHTML = `
+                <span class="skip-rest-text">Skip ahead</span>
+                <svg class="skip-rest-arrow skip-rest-arrow-right" viewBox="0 0 16 14" width="12" height="11" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <line x1="1.5" y1="7" x2="13.5" y2="7"></line>
+                    <polyline points="9.5 2.5 14 7 9.5 11.5"></polyline>
+                </svg>
+            `;
+            hlBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                const run = hlBtn._activeRun;
+                hlBtn.hidden = true;
+                if (!run) return;
+                skipToRestTargetBar(
+                    run.targetM,
+                    run.targetBar,
+                    `Skipped ${run.count}-bar rest in ${run.partName} to Bar ${run.targetBarNumber}`
+                );
+            });
+            frag.appendChild(hlBtn);
         }
 
         layer.appendChild(frag);
@@ -5652,8 +5810,90 @@
     }
 
     /**
-     * Shows the "Click to skip ahead ↓" badge ONLY while the cursor is inside that multi-measure rest,
-     * and hides it immediately when the cursor exits the multi-measure rest or when the badge is clicked.
+     * Resolves the rendered anchor `{ leftPx, topPx }` above the highlighted part's staff
+     * for the measure containing the cursor so the skip pill stays visible right by the cursor.
+     */
+    function getHighlightedRestBadgeAnchor(run, currMeasureIdx) {
+        const box = dom.scoreDisplayArea;
+        const inner = box ? (box.querySelector('.osmd-score-inner') || box) : null;
+        const osmd = state.osmd;
+        const mList = osmd?.GraphicSheet?.MeasureList;
+        if (!inner || !osmd || !Array.isArray(mList) || !mList.length) return null;
+
+        // If cursor is inside a reduced multi-measure rest bar, anchor on its visible head measure
+        let anchorMeasureIdx = Math.max(0, Math.min(mList.length - 1, currMeasureIdx));
+        while (anchorMeasureIdx > 0) {
+            const col = mList[anchorMeasureIdx];
+            const gm = Array.isArray(col) ? col[run.staffIdx] : null;
+            if (gm && !gm.isReducedToMultiRest) break;
+            anchorMeasureIdx--;
+        }
+
+        const gm = mList[anchorMeasureIdx]?.[run.staffIdx];
+        if (!gm || gm.isReducedToMultiRest) return null;
+
+        const effZoom = getEffectiveOsmdZoom();
+        const getMapper = buildPageCoordinateMappers(inner, effZoom);
+
+        // Find the page index containing this graphical measure's parent music system
+        let pageIdx = 0;
+        const pages = osmd.GraphicSheet?.MusicPages;
+        const parentSystem = gm.parentMusicSystem || gm.ParentMusicSystem;
+        if (Array.isArray(pages) && parentSystem) {
+            for (let p = 0; p < pages.length; p++) {
+                if (Array.isArray(pages[p]?.MusicSystems) && pages[p].MusicSystems.includes(parentSystem)) {
+                    pageIdx = p;
+                    break;
+                }
+            }
+        }
+        const mapper = getMapper(pageIdx);
+
+        let staffTopPx = null;
+        let barLeftPx = null;
+        const st = gm.stave;
+        if (st && typeof st.getYForLine === 'function') {
+            const y0 = st.getYForLine(0);
+            if (Number.isFinite(y0)) {
+                staffTopPx = mapper.vfToLocalY(y0);
+            }
+            if (typeof st.getX === 'function' && Number.isFinite(st.getX())) {
+                barLeftPx = mapper.vfToLocalX(st.getX());
+            }
+        }
+        const absPos = gm.PositionAndShape?.AbsolutePosition;
+        if (staffTopPx === null && absPos && typeof absPos.y === 'number') {
+            staffTopPx = mapper.osmdToLocalY(absPos.y);
+        }
+        if (barLeftPx === null && absPos && typeof absPos.x === 'number') {
+            barLeftPx = mapper.osmdToLocalX(absPos.x);
+        }
+        if (staffTopPx === null || barLeftPx === null) return null;
+
+        // Position slightly right of the bar number / clef so nothing overlaps,
+        // and float cleanly above the top staff line without clipping when the track has top padding
+        const unitToPxY = mapper.unitToPxY || (10 * effZoom);
+        const unitToPxX = mapper.unitToPxX || (10 * effZoom);
+        const currBar = state.barData.find((b) => b.measureIndex === anchorMeasureIdx) || state.sourceBarData[anchorMeasureIdx];
+        const firstBeatStep = currBar ? state.cursorSteps[getStepIndexAtTicks(currBar.startTicks)] : null;
+        const minClearX = barLeftPx + (anchorMeasureIdx === 0 ? 4.8 : 2.2) * unitToPxX;
+        const leftPx = (firstBeatStep && firstBeatStep.measureIndex === anchorMeasureIdx && firstBeatStep.x > minClearX)
+            ? firstBeatStep.x
+            : minClearX;
+        const track = box ? box.querySelector('.osmd-score-track') : null;
+        const trackPadTop = track ? (parseFloat(track.style.paddingTop) || 0) : 0;
+        const desiredTopPx = staffTopPx - 1.15 * unitToPxY;
+        const minTopPx = Math.max(0, 22 - trackPadTop);
+        const topPx = Math.max(minTopPx, desiredTopPx);
+
+        return { leftPx, topPx };
+    }
+
+    /**
+     * Shows rest-skip badges ONLY while the cursor is inside a qualifying rest:
+     * - For a highlighted part with 3+ empty bars, shows its "Skip to bar N →" badge above its staff
+     *   and hides competing multi-rest skip badges that would stop earlier than its continuation.
+     * - Otherwise shows the regular compactified multi-measure rest "Click to skip ahead ↓" badge.
      */
     function updateActiveMultiRestSkipVisibility(force = false) {
         const box = dom.scoreDisplayArea;
@@ -5667,13 +5907,48 @@
         const layer = box.querySelector('.multirest-skip-layer');
         if (!layer) return;
 
-        const buttons = layer.querySelectorAll('.multirest-skip-btn');
+        const runs = Array.isArray(state.highlightedRestRuns) ? state.highlightedRestRuns : [];
+        const activeRun = runs.find((r) => currMeasureIdx >= r.startM && currMeasureIdx <= r.visibleEndM) || null;
+
+        const buttons = layer.querySelectorAll('.multirest-skip-btn:not(.highlighted-rest-skip-btn)');
         buttons.forEach((btn) => {
+            if (activeRun) {
+                const targetM = parseInt(btn.dataset.targetMeasure, 10);
+                // Avoid showing a duplicate/earlier tutti multi-rest button when the highlighted-part skip takes over
+                if (!Number.isNaN(targetM) && targetM <= activeRun.targetM) {
+                    btn.hidden = true;
+                    return;
+                }
+            }
             const startM = parseInt(btn.dataset.restStartMeasure, 10);
             const endM = parseInt(btn.dataset.restEndMeasure, 10);
             const isCursorInsideRest = currMeasureIdx >= startM && currMeasureIdx <= endM;
             btn.hidden = !isCursorInsideRest;
         });
+
+        const hlBtn = layer.querySelector('.highlighted-rest-skip-btn');
+        if (hlBtn) {
+            if (!activeRun) {
+                hlBtn.hidden = true;
+                hlBtn._activeRun = null;
+            } else {
+                const anchor = getHighlightedRestBadgeAnchor(activeRun, currMeasureIdx);
+                if (!anchor) {
+                    hlBtn.hidden = true;
+                    hlBtn._activeRun = null;
+                } else {
+                    hlBtn._activeRun = activeRun;
+                    const textEl = hlBtn.querySelector('.skip-rest-text');
+                    if (textEl) {
+                        textEl.textContent = `Skip to bar ${activeRun.targetBarNumber}`;
+                    }
+                    hlBtn.title = `Skip ${activeRun.count}-bar rest in ${activeRun.partName} to Beat 1 of Bar ${activeRun.targetBarNumber} (1 bar before entry)`;
+                    hlBtn.style.left = `${anchor.leftPx.toFixed(1)}px`;
+                    hlBtn.style.top = `${anchor.topPx.toFixed(1)}px`;
+                    hlBtn.hidden = false;
+                }
+            }
+        }
     }
 
     /**
@@ -8994,7 +9269,7 @@
         // - Mobile / Touch: Long-Press (~420ms) on first note, then tap second note (or use "Pick A-B" button)
         const isTouchOrButtonPickActive = Boolean(
             state.loopPickMode &&
-            (state.loopPickSource === 'touch' || state.loopPickSource === 'button' || state.loopPickSource === 'bar-badge')
+            (state.loopPickSource === 'touch' || state.loopPickSource === 'button')
         );
         if (forceLoopPick || event.shiftKey || isTouchOrButtonPickActive) {
             const clickedBarNum = stepPlayBar?.barNumber ?? bestStep.barNumber ?? getBarNumberAtTicks(targetSeekTicks);
@@ -10655,6 +10930,7 @@
                     renderPartMixerUI();
                     renderStaffHighlights();
                     renderStaffStartPartPointers();
+                    renderMultiRestSkipPointers();
                     refreshActiveNoteHighlightColors();
                 }
                 if (state.audioInitialized && Object.keys(state.parts).length > 0) {
