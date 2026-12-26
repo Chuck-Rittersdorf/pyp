@@ -5890,6 +5890,18 @@
     }
 
     /**
+     * Returns the active highlighted-part rest run (3+ empty bars) containing the cursor,
+     * matching when the "Skip to bar N →" badge is displayed.
+     */
+    function getActiveHighlightedRestRun() {
+        if (!state.scoreLoaded || !state.cursorSteps.length) return null;
+        const currStep = state.cursorSteps[state.currentStepIndex] || state.cursorSteps[0];
+        const currMeasureIdx = currStep ? currStep.measureIndex : -1;
+        const runs = Array.isArray(state.highlightedRestRuns) ? state.highlightedRestRuns : [];
+        return runs.find((r) => currMeasureIdx >= r.startM && currMeasureIdx <= r.visibleEndM) || null;
+    }
+
+    /**
      * Shows rest-skip badges ONLY while the cursor is inside a qualifying rest:
      * - For a highlighted part with 3+ empty bars, shows its "Skip to bar N →" badge above its staff
      *   and hides competing multi-rest skip badges that would stop earlier than its continuation.
@@ -5907,8 +5919,7 @@
         const layer = box.querySelector('.multirest-skip-layer');
         if (!layer) return;
 
-        const runs = Array.isArray(state.highlightedRestRuns) ? state.highlightedRestRuns : [];
-        const activeRun = runs.find((r) => currMeasureIdx >= r.startM && currMeasureIdx <= r.visibleEndM) || null;
+        const activeRun = getActiveHighlightedRestRun();
 
         const buttons = layer.querySelectorAll('.multirest-skip-btn:not(.highlighted-rest-skip-btn)');
         buttons.forEach((btn) => {
@@ -5942,7 +5953,7 @@
                     if (textEl) {
                         textEl.textContent = `Skip to bar ${activeRun.targetBarNumber}`;
                     }
-                    hlBtn.title = `Skip ${activeRun.count}-bar rest in ${activeRun.partName} to Beat 1 of Bar ${activeRun.targetBarNumber} (1 bar before entry)`;
+                    hlBtn.title = `Skip ${activeRun.count}-bar rest in ${activeRun.partName} to Beat 1 of Bar ${activeRun.targetBarNumber} (1 bar before entry) — or press →`;
                     hlBtn.style.left = `${anchor.leftPx.toFixed(1)}px`;
                     hlBtn.style.top = `${anchor.topPx.toFixed(1)}px`;
                     hlBtn.hidden = false;
@@ -11047,7 +11058,16 @@
                         if (e.shiftKey) {
                             stepNote(1);
                         } else {
-                            stepBar(1);
+                            const activeRestRun = getActiveHighlightedRestRun();
+                            if (activeRestRun) {
+                                skipToRestTargetBar(
+                                    activeRestRun.targetM,
+                                    activeRestRun.targetBar,
+                                    `Skipped ${activeRestRun.count}-bar rest in ${activeRestRun.partName} to Bar ${activeRestRun.targetBarNumber}`
+                                );
+                            } else {
+                                stepBar(1);
+                            }
                         }
                     }
                     break;
