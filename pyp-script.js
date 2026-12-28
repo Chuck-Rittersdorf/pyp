@@ -126,12 +126,14 @@
         brandHomeBtn: document.getElementById('brandHomeBtn'),
         loadScoreButton: document.getElementById('loadScoreButton'),
         loadFolderButton: document.getElementById('loadFolderButton'),
+        batchMp3ExportBtn: document.getElementById('batchMp3ExportBtn'),
         scoresFolderSelect: document.getElementById('scoresFolderSelect'),
         welcomeOpenBtn: document.getElementById('welcomeOpenBtn'),
         loadDemoScoreBtn: document.getElementById('loadDemoScoreBtn'),
         loadDemoEnsembleBtn: document.getElementById('loadDemoEnsembleBtn'),
         fileInput: document.getElementById('fileInput'),
         folderInput: document.getElementById('folderInput'),
+        mobileMultiFileInput: document.getElementById('mobileMultiFileInput'),
         scoreDisplayArea: document.getElementById('scoreDisplayArea'),
         scoreTitleChip: document.getElementById('scoreTitleChip'),
         scoreTitleText: document.getElementById('scoreTitleText'),
@@ -224,9 +226,13 @@
         osmd: null,
         scoreLoaded: false,
         scoreTitle: '',
+        scoreFileBaseName: '',
         userPlaylistEntries: [], // Locally uploaded folder/files persisted in IndexedDB
         isImportingFolder: false,
         folderImportCancelled: false,
+        isBatchExportingMp3: false,
+        batchMp3Cancelled: false,
+        batchMp3PitchHz: CONFIG.DEFAULT_PITCH_HZ,
         continuousScrollMode: true,
         zoom: 1.0,
         rawXmlPartMeta: {}, // { [partId]: { partName, partAbbrev, instrumentName, instrumentSound, midiProgram } }
@@ -3788,8 +3794,8 @@
 
     async function startPlayback() {
         if (!state.scoreLoaded || !state.notes.length) return;
-        if (state.isExportingMp3) {
-            toast('MP3 rendering in progress — click the spinning MP3 button if you want to cancel it', 'info', 2600);
+        if (state.isExportingMp3 || state.isBatchExportingMp3) {
+            toast('MP3 rendering in progress — cancel the MP3 export first to resume playback', 'info', 2600);
             return;
         }
         if (state.isPlaying) return;
@@ -4069,7 +4075,8 @@
         const playIcon = btn.querySelector('.icon-play');
         const pauseIcon = btn.querySelector('.icon-pause');
         const spinner = dom.audioLoadingSpinner;
-        const isBusyLoading = Boolean(state.isLoadingAudio || state.isExportingMp3);
+        const isAnyMp3Busy = Boolean(state.isExportingMp3 || state.isBatchExportingMp3);
+        const isBusyLoading = Boolean(state.isLoadingAudio || isAnyMp3Busy);
 
         btn.disabled = !state.scoreLoaded || !state.notes.length || isBusyLoading;
         btn.classList.toggle('playing', Boolean(state.isPlaying && !isBusyLoading));
@@ -4079,10 +4086,10 @@
             setElHidden(playIcon, true);
             setElHidden(pauseIcon, true);
             setElHidden(spinner, false);
-            btn.title = state.isExportingMp3
+            btn.title = isAnyMp3Busy
                 ? 'Rendering MP3 track (playback paused during export)…'
                 : 'Loading instrument samples…';
-            btn.setAttribute('aria-label', state.isExportingMp3 ? 'Rendering MP3' : 'Loading audio');
+            btn.setAttribute('aria-label', isAnyMp3Busy ? 'Rendering MP3' : 'Loading audio');
             btn.setAttribute('aria-pressed', 'false');
         } else if (state.isPlaying) {
             setElHidden(playIcon, true);
@@ -6020,18 +6027,40 @@
         return (oct + 1) * 12 + base + alt;
     }
 
-    function buildTickToSecondsConverterAt100PercentTempo() {
-        const tpWhole = state.ticksPerWhole || 768;
-        const bars = state.barData && state.barData.length > 0
-            ? state.barData
-            : [{ startTicks: 0, endTicks: Math.max(tpWhole, state.totalMusicalTicks), bpm: state.baseScoreBpm || CONFIG.DEFAULT_BPM }];
+    function stripScoreExtension(fileName) {
+        return String(fileName || '')
+            .replace(/^.*[\\/]/, '')
+            .replace(/\.(musicxml|xml|mxl|midi|mid)$/i, '')
+            .trim();
+    }
+
+    function sanitizeDownloadFileName(name, fallback = 'Score') {
+        const cleaned = String(name || '')
+            .replace(/[\\/:*?"<>|]+/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim();
+        return cleaned || fallback;
+    }
+
+    function isMobileBrowserDevice() {
+        const ua = navigator.userAgent || '';
+        const isTouchMac = navigator.maxTouchPoints > 1 && /Macintosh|MacIntel/i.test(ua || navigator.platform || '');
+        return /Android|iPhone|iPad|iPod|Mobile|Opera Mini|IEMobile/i.test(ua) || isTouchMac;
+    }
+
+    function buildTickToSecondsConverterForScore(scoreData) {
+        const tpWhole = scoreData.ticksPerWhole || 768;
+        const baseBpm = scoreData.baseScoreBpm || CONFIG.DEFAULT_BPM;
+        const bars = scoreData.barData && scoreData.barData.length > 0
+            ? scoreData.barData
+            : [{ startTicks: 0, endTicks: Math.max(tpWhole, scoreData.totalMusicalTicks || tpWhole), bpm: baseBpm }];
 
         const segments = [];
         let accSec = 0;
 
         for (let i = 0; i < bars.length; i++) {
             const b = bars[i];
-            const bpm = Math.max(10, b.bpm || state.baseScoreBpm || CONFIG.DEFAULT_BPM);
+            const bpm = Math.max(10, b.bpm || baseBpm);
             const secPerTick = ((60 / bpm) * 4) / tpWhole;
             const startTicks = b.startTicks;
             const endTicks = Math.max(startTicks + 1, b.endTicks);
@@ -6068,25 +6097,24 @@
     }
 
     /**
-     * Builds the active timeline slices for a target part's MP3 export:
-     * Only treats bars as rest bars when ALL singers / non-keyboard parts are resting
-     * (i.e. bars that are a multirest in the score because only the hidden harpsichord/piano part plays).
-     * Never skips bars where other singers have notes.
-     * - Opening multibar rest (>= 2 rest bars at the beginning): skips straight to the -1 bar (the 1 count-in bar before entry).
-     * - In-between multibar rest (>= 2 multi-rest bars + 1 count-in bar = >= 3 rest bars): skips straight to the -1 bar.
-     * - Trailing multibar rest at the end (>= 2 rest bars after the singers' final active bar): skips straight to the end.
+     * Builds the active timeline slices for an offline MP3 render in O(notes + bars):
+     * - skipRestsMode === 'tutti': skips only bars where ALL non-keyboard parts are resting (default single-part MP3).
+     * - skipRestsMode === 'highlighted': skips all multi-bar rests of `targetPartId` itself (keeping 1-bar count-in before every entry and trimming trailing empty bars).
+     * - skipRestsMode === 'none': keeps every bar of the score (full mix / no skipping).
      */
-    function buildMp3TimelineSlicesForPart(targetPartId, rawTicksToSec) {
-        const tpWhole = state.ticksPerWhole || 768;
-        const bars = (state.barData && state.barData.length > 0)
-            ? state.barData
-            : [{ barNumber: 1, measureIndex: 0, startTicks: 0, endTicks: Math.max(tpWhole, state.totalMusicalTicks), bpm: state.baseScoreBpm || CONFIG.DEFAULT_BPM }];
+    function buildMp3TimelineSlices(scoreData, targetPartId, rawTicksToSec, skipRestsMode = 'tutti') {
+        const tpWhole = scoreData.ticksPerWhole || 768;
+        const baseBpm = scoreData.baseScoreBpm || CONFIG.DEFAULT_BPM;
+        const bars = (scoreData.barData && scoreData.barData.length > 0)
+            ? scoreData.barData
+            : [{ barNumber: 1, measureIndex: 0, startTicks: 0, endTicks: Math.max(tpWhole, scoreData.totalMusicalTicks || tpWhole), bpm: baseBpm }];
         const numBars = bars.length;
+        const partsMap = scoreData.parts || {};
+        const notes = Array.isArray(scoreData.allScoreNotes) ? scoreData.allScoreNotes : [];
 
-        // Identify which parts are hidden harpsichord / piano accompaniment parts vs singer / visible score parts
         const isHiddenKeyboardPart = (partId) => {
-            if (partId === targetPartId) return false; // If exporting the keyboard part itself, don't treat its own notes as hidden
-            const p = state.parts[partId];
+            if (partId === targetPartId) return false;
+            const p = partsMap[partId];
             if (!p) return false;
             return Boolean(
                 p.defaultHidden ||
@@ -6095,30 +6123,51 @@
             );
         };
 
-        // 1. Determine which bars contain sounding notes in ANY singer / non-keyboard part
+        // 1. Mark active bars in O(notes * log(bars)) via binary search instead of O(notes * bars)
         const hasPartNote = new Array(numBars).fill(false);
         let anyTargetNotes = false;
 
-        for (let i = 0; i < state.allScoreNotes.length; i++) {
-            const n = state.allScoreNotes[i];
-            if (isHiddenKeyboardPart(n.partId)) continue;
+        const findFirstBarOverlapping = (tick) => {
+            let lo = 0;
+            let hi = numBars - 1;
+            let ans = numBars;
+            while (lo <= hi) {
+                const mid = (lo + hi) >> 1;
+                if (bars[mid].endTicks > tick) {
+                    ans = mid;
+                    hi = mid - 1;
+                } else {
+                    lo = mid + 1;
+                }
+            }
+            return ans;
+        };
+
+        for (let i = 0; i < notes.length; i++) {
+            const n = notes[i];
+            if (skipRestsMode === 'highlighted' && targetPartId) {
+                if (n.partId !== targetPartId) continue;
+            } else if (skipRestsMode === 'tutti') {
+                if (isHiddenKeyboardPart(n.partId)) continue;
+            } else {
+                // 'none': track if any note exists at bar 0 for count-in decision
+                if (targetPartId && n.partId !== targetPartId) continue;
+            }
+
             const nStart = n.ticks;
             const nEnd = n.ticks + Math.max(12, Math.round((n.durationWhole || 0.25) * tpWhole));
-
-            for (let m = 0; m < numBars; m++) {
-                const b = bars[m];
-                if (b.endTicks <= nStart) continue;
-                if (b.startTicks >= nEnd) break;
+            let m = findFirstBarOverlapping(nStart);
+            while (m < numBars && bars[m].startTicks < nEnd) {
                 hasPartNote[m] = true;
                 anyTargetNotes = true;
+                m++;
             }
         }
 
-        // If target part has no notes at all, keep full score
         const keepBar = new Array(numBars).fill(true);
         let skippedBarsCount = 0;
 
-        if (anyTargetNotes) {
+        if (skipRestsMode !== 'none' && anyTargetNotes) {
             let m = 0;
             while (m < numBars) {
                 if (hasPartNote[m]) {
@@ -6133,7 +6182,7 @@
                 const runLen = rEnd - rStart + 1;
 
                 if (rStart === 0 && rEnd < numBars - 1) {
-                    // Multibar rest at the beginning: skip straight to the -1 bar (rEnd)
+                    // Opening rest (>= 2 bars): skip straight to the -1 count-in bar (rEnd)
                     if (runLen >= 2) {
                         for (let k = rStart; k < rEnd; k++) {
                             keepBar[k] = false;
@@ -6141,7 +6190,7 @@
                         }
                     }
                 } else if (rEnd === numBars - 1 && rStart > 0) {
-                    // Multibar rest at the end: skip straight to the end
+                    // Trailing rest (>= 2 bars): trim to end
                     if (runLen >= 2) {
                         for (let k = rStart; k <= rEnd; k++) {
                             keepBar[k] = false;
@@ -6149,8 +6198,10 @@
                         }
                     }
                 } else if (rStart > 0 && rEnd < numBars - 1) {
-                    // Multibar rest in between: >= 2 multi-rest bars + 1 (-1 bar) = runLen >= 3 -> skip straight to -1 bar (rEnd)
-                    if (runLen >= 3) {
+                    // In-between rest (>= 3 bars, or >= 2 bars when explicitly skipping highlighted-part rests):
+                    // skip straight to the -1 count-in bar (rEnd)
+                    const minMidRun = skipRestsMode === 'highlighted' ? 2 : 3;
+                    if (runLen >= minMidRun) {
                         for (let k = rStart; k < rEnd; k++) {
                             keepBar[k] = false;
                             skippedBarsCount++;
@@ -6162,8 +6213,7 @@
             }
         }
 
-        // 2. If a vocal part starts right in Bar 1 (so there is no opening piano/accompaniment -1 bar),
-        //    prepend 1 empty count-in bar at the start for metronome count-in clicks
+        // 2. Prepend 1-bar metronome count-in when a highlighted/vocal part enters right in Bar 1
         const countInClickEvents = [];
         let outCursorSec = 0;
 
@@ -6176,7 +6226,7 @@
                 : 1 / denominator;
             const beatTicks = Math.max(1, Math.round(beatWhole * tpWhole));
             const barDurTicks = Math.max(beatTicks, (firstBar.endTicks - firstBar.startTicks) || tpWhole);
-            const firstBarBpm = Math.max(10, firstBar.bpm || state.baseScoreBpm || CONFIG.DEFAULT_BPM);
+            const firstBarBpm = Math.max(10, firstBar.bpm || baseBpm);
             const secPerTick = ((60 / firstBarBpm) * 4) / tpWhole;
 
             let beatPos = 0;
@@ -6268,8 +6318,9 @@
 
     function confirmCancelActiveMp3Export() {
         closeCancelMp3ConfirmModal();
-        if (!state.isExportingMp3) return;
+        if (!state.isExportingMp3 && !state.isBatchExportingMp3) return;
         state.mp3ExportCancelled = true;
+        state.batchMp3Cancelled = true;
         if (state.activeMp3Worker) {
             try {
                 state.activeMp3Worker.terminate();
@@ -6282,7 +6333,24 @@
         }
     }
 
-    async function encodeAudioBufferToMp3Blob(audioBuffer, targetPart) {
+    function triggerBlobDownload(blob, fileName) {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = fileName;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 15000);
+    }
+
+    /**
+     * Encodes a rendered AudioBuffer into an MP3 Blob efficiently without hangs:
+     * - Waits up to 3.5s for the Web Worker to confirm lamejs loaded before transferring PCM buffers (zero-copy).
+     * - Falls back seamlessly to time-sliced main-thread lamejs if Worker CDN importScripts stalls or fails.
+     * - Uses 128 kbps stereo (fast encoding, compact rehearsal files, transparent audio) and eliminates redundant frame copies.
+     */
+    async function encodeAudioBufferToMp3Blob(audioBuffer, { onProgress = null, isCancelled = () => Boolean(state.mp3ExportCancelled) } = {}) {
         const numChannels = Math.min(2, audioBuffer.numberOfChannels || 2);
         const sampleRate = audioBuffer.sampleRate || 44100;
         const leftFloat = audioBuffer.getChannelData(0);
@@ -6290,155 +6358,506 @@
         const len = leftFloat.length;
 
         const leftInt16 = new Int16Array(len);
-        const rightInt16 = new Int16Array(len);
+        const rightInt16 = numChannels > 1 ? new Int16Array(len) : null;
         for (let i = 0; i < len; i++) {
-            const l = Math.max(-1, Math.min(1, leftFloat[i]));
-            const r = Math.max(-1, Math.min(1, rightFloat[i]));
-            leftInt16[i] = l < 0 ? Math.round(l * 32768) : Math.round(l * 32767);
-            rightInt16[i] = r < 0 ? Math.round(r * 32768) : Math.round(r * 32767);
+            const l = leftFloat[i];
+            leftInt16[i] = l <= -1 ? -32768 : (l >= 1 ? 32767 : (l < 0 ? (l * 32768) | 0 : (l * 32767) | 0));
+            if (rightInt16) {
+                const r = rightFloat[i];
+                rightInt16[i] = r <= -1 ? -32768 : (r >= 1 ? 32767 : (r < 0 ? (r * 32768) | 0 : (r * 32767) | 0));
+            }
         }
 
-        if (state.mp3ExportCancelled) {
+        if (isCancelled()) {
             throw new Error('MP3_EXPORT_CANCELLED');
         }
 
-        // Try fast background Web Worker encoding first so the UI thread stays 100% responsive
+        const bitrateKbps = 128;
+
+        // 1. Try fast background Web Worker encoding with a strict startup & stall watchdog
         if (typeof window.Worker === 'function') {
+            let workerUrl = null;
+            let worker = null;
+            let readyTimer = null;
+            let stallTimer = null;
+            let buffersTransferred = false;
+
             try {
                 const workerBlob = new Blob([`
-                    importScripts('https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js');
+                    try {
+                        importScripts('https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js');
+                        if (!self.lamejs || typeof self.lamejs.Mp3Encoder !== 'function') {
+                            throw new Error('lamejs Mp3Encoder missing');
+                        }
+                        self.postMessage({ type: 'ready' });
+                    } catch (initErr) {
+                        self.postMessage({ type: 'error', message: initErr ? initErr.message : 'Worker init error' });
+                    }
                     self.onmessage = function(e) {
                         try {
-                            const { numChannels, sampleRate, leftBuffer, rightBuffer } = e.data;
+                            const { numChannels, sampleRate, bitrateKbps, leftBuffer, rightBuffer } = e.data;
                             const leftInt16 = new Int16Array(leftBuffer);
-                            const rightInt16 = new Int16Array(rightBuffer);
+                            const rightInt16 = rightBuffer ? new Int16Array(rightBuffer) : null;
                             const len = leftInt16.length;
-                            const encoder = new self.lamejs.Mp3Encoder(numChannels, sampleRate, 192);
+                            const encoder = new self.lamejs.Mp3Encoder(numChannels, sampleRate, bitrateKbps || 128);
                             const chunks = [];
                             const blockSize = 1152;
                             let lastPct = -1;
 
                             for (let i = 0; i < len; i += blockSize) {
                                 const lChunk = leftInt16.subarray(i, i + blockSize);
-                                const rChunk = rightInt16.subarray(i, i + blockSize);
-                                const mp3buf = numChannels > 1
-                                    ? encoder.encodeBuffer(lChunk, rChunk)
+                                const mp3buf = (numChannels > 1 && rightInt16)
+                                    ? encoder.encodeBuffer(lChunk, rightInt16.subarray(i, i + blockSize))
                                     : encoder.encodeBuffer(lChunk);
                                 if (mp3buf && mp3buf.length > 0) {
-                                    chunks.push(new Int8Array(mp3buf));
+                                    chunks.push(mp3buf);
                                 }
-                                const pct = Math.min(99, Math.floor((i / len) * 100));
-                                if (pct >= lastPct + 8) {
+                                const pct = Math.min(99, ((i * 100) / len) | 0);
+                                if (pct >= lastPct + 5) {
                                     lastPct = pct;
                                     self.postMessage({ type: 'progress', pct });
                                 }
                             }
                             const flushBuf = encoder.flush();
                             if (flushBuf && flushBuf.length > 0) {
-                                chunks.push(new Int8Array(flushBuf));
+                                chunks.push(flushBuf);
                             }
                             const blob = new Blob(chunks, { type: 'audio/mpeg' });
                             self.postMessage({ type: 'done', blob });
                         } catch (err) {
-                            self.postMessage({ type: 'error', message: err ? err.message : 'Worker error' });
+                            self.postMessage({ type: 'error', message: err ? err.message : 'Worker encode error' });
                         }
                     };
                 `], { type: 'application/javascript' });
 
-                const workerUrl = URL.createObjectURL(workerBlob);
+                workerUrl = URL.createObjectURL(workerBlob);
                 const mp3BlobFromWorker = await new Promise((resolve, reject) => {
-                    const worker = new Worker(workerUrl);
+                    worker = new Worker(workerUrl);
                     state.activeMp3Worker = worker;
                     state.activeMp3Reject = reject;
 
+                    const cleanup = () => {
+                        if (readyTimer) { window.clearTimeout(readyTimer); readyTimer = null; }
+                        if (stallTimer) { window.clearTimeout(stallTimer); stallTimer = null; }
+                        if (state.activeMp3Worker === worker) state.activeMp3Worker = null;
+                        if (state.activeMp3Reject === reject) state.activeMp3Reject = null;
+                        if (worker) {
+                            try { worker.terminate(); } catch (_) { /* ignore */ }
+                            worker = null;
+                        }
+                        if (workerUrl) {
+                            URL.revokeObjectURL(workerUrl);
+                            workerUrl = null;
+                        }
+                    };
+
+                    const bumpStallWatchdog = () => {
+                        if (stallTimer) window.clearTimeout(stallTimer);
+                        stallTimer = window.setTimeout(() => {
+                            cleanup();
+                            reject(new Error('Worker encoding stalled'));
+                        }, 25000);
+                    };
+
+                    readyTimer = window.setTimeout(() => {
+                        cleanup();
+                        reject(new Error('Worker lamejs init timeout'));
+                    }, 3500);
+
                     worker.onmessage = (ev) => {
                         const msg = ev.data || {};
-                        if (msg.type === 'progress') {
-                            updateExportingMp3ButtonProgress(targetPart, `${msg.pct}%`);
+                        if (msg.type === 'ready') {
+                            if (readyTimer) { window.clearTimeout(readyTimer); readyTimer = null; }
+                            if (isCancelled()) {
+                                cleanup();
+                                reject(new Error('MP3_EXPORT_CANCELLED'));
+                                return;
+                            }
+                            buffersTransferred = true;
+                            bumpStallWatchdog();
+                            const transfers = [leftInt16.buffer];
+                            if (rightInt16) transfers.push(rightInt16.buffer);
+                            worker.postMessage({
+                                numChannels,
+                                sampleRate,
+                                bitrateKbps,
+                                leftBuffer: leftInt16.buffer,
+                                rightBuffer: rightInt16 ? rightInt16.buffer : null,
+                            }, transfers);
+                        } else if (msg.type === 'progress') {
+                            bumpStallWatchdog();
+                            if (typeof onProgress === 'function') onProgress(msg.pct);
                         } else if (msg.type === 'done') {
-                            state.activeMp3Worker = null;
-                            state.activeMp3Reject = null;
-                            worker.terminate();
-                            URL.revokeObjectURL(workerUrl);
+                            cleanup();
                             resolve(msg.blob);
                         } else if (msg.type === 'error') {
-                            state.activeMp3Worker = null;
-                            state.activeMp3Reject = null;
-                            worker.terminate();
-                            URL.revokeObjectURL(workerUrl);
+                            cleanup();
                             reject(new Error(msg.message || 'Worker MP3 encode failed'));
                         }
                     };
 
                     worker.onerror = (err) => {
-                        state.activeMp3Worker = null;
-                        state.activeMp3Reject = null;
-                        worker.terminate();
-                        URL.revokeObjectURL(workerUrl);
+                        cleanup();
                         reject(err || new Error('Worker unavailable'));
                     };
-
-                    const leftCopy = leftInt16.buffer.slice(0);
-                    const rightCopy = rightInt16.buffer.slice(0);
-                    worker.postMessage({
-                        numChannels,
-                        sampleRate,
-                        leftBuffer: leftCopy,
-                        rightBuffer: rightCopy,
-                    }, [leftCopy, rightCopy]);
                 });
 
                 if (mp3BlobFromWorker) {
                     return mp3BlobFromWorker;
                 }
             } catch (workerErr) {
-                if (state.mp3ExportCancelled || workerErr?.message === 'MP3_EXPORT_CANCELLED') {
+                if (readyTimer) window.clearTimeout(readyTimer);
+                if (stallTimer) window.clearTimeout(stallTimer);
+                if (worker) { try { worker.terminate(); } catch (_) { /* ignore */ } }
+                if (workerUrl) URL.revokeObjectURL(workerUrl);
+                if (isCancelled() || workerErr?.message === 'MP3_EXPORT_CANCELLED') {
                     throw new Error('MP3_EXPORT_CANCELLED');
                 }
-                // Fall back to main-thread chunked encoding if Worker importScripts is blocked
+                // If buffers were already transferred before an unexpected worker crash, rebuild Int16 views cleanly
+                if (buffersTransferred) {
+                    const freshL = new Int16Array(len);
+                    const freshR = numChannels > 1 ? new Int16Array(len) : null;
+                    for (let i = 0; i < len; i++) {
+                        const l = leftFloat[i];
+                        freshL[i] = l <= -1 ? -32768 : (l >= 1 ? 32767 : (l < 0 ? (l * 32768) | 0 : (l * 32767) | 0));
+                        if (freshR) {
+                            const r = rightFloat[i];
+                            freshR[i] = r <= -1 ? -32768 : (r >= 1 ? 32767 : (r < 0 ? (r * 32768) | 0 : (r * 32767) | 0));
+                        }
+                    }
+                    return await encodeInt16OnMainThread(freshL, freshR, numChannels, sampleRate, bitrateKbps, onProgress, isCancelled);
+                }
+                // Otherwise fall through with intact leftInt16/rightInt16 to main-thread chunked encoding
             }
         }
 
+        return await encodeInt16OnMainThread(leftInt16, rightInt16, numChannels, sampleRate, bitrateKbps, onProgress, isCancelled);
+    }
+
+    async function encodeInt16OnMainThread(leftInt16, rightInt16, numChannels, sampleRate, bitrateKbps, onProgress, isCancelled) {
         if (!window.lamejs || typeof window.lamejs.Mp3Encoder !== 'function') {
             throw new Error('MP3 encoder library (lamejs) is not loaded.');
         }
 
-        const encoder = new window.lamejs.Mp3Encoder(numChannels, sampleRate, 192);
+        const encoder = new window.lamejs.Mp3Encoder(numChannels, sampleRate, bitrateKbps || 128);
         const mp3Chunks = [];
+        const len = leftInt16.length;
         const blockSize = 1152;
-        const yieldEveryBlocks = 50;
-        let blockCount = 0;
+        let lastYield = performance.now();
+        let lastPct = -1;
 
         for (let i = 0; i < len; i += blockSize) {
-            if (state.mp3ExportCancelled) {
+            if (isCancelled()) {
                 throw new Error('MP3_EXPORT_CANCELLED');
             }
             const lChunk = leftInt16.subarray(i, i + blockSize);
-            const rChunk = rightInt16.subarray(i, i + blockSize);
-            const mp3buf = numChannels > 1
-                ? encoder.encodeBuffer(lChunk, rChunk)
+            const mp3buf = (numChannels > 1 && rightInt16)
+                ? encoder.encodeBuffer(lChunk, rightInt16.subarray(i, i + blockSize))
                 : encoder.encodeBuffer(lChunk);
             if (mp3buf && mp3buf.length > 0) {
-                mp3Chunks.push(new Int8Array(mp3buf));
+                mp3Chunks.push(mp3buf);
             }
-            blockCount++;
-            if (blockCount % yieldEveryBlocks === 0) {
-                const pct = Math.min(99, Math.floor((i / len) * 100));
-                updateExportingMp3ButtonProgress(targetPart, `${pct}%`);
+            const now = performance.now();
+            if (now - lastYield >= 24) {
+                lastYield = now;
+                const pct = Math.min(99, ((i * 100) / len) | 0);
+                if (pct !== lastPct && typeof onProgress === 'function') {
+                    lastPct = pct;
+                    onProgress(pct);
+                }
                 await new Promise((r) => window.setTimeout(r, 0));
             }
         }
 
-        if (state.mp3ExportCancelled) {
+        if (isCancelled()) {
             throw new Error('MP3_EXPORT_CANCELLED');
         }
 
         const flushBuf = encoder.flush();
         if (flushBuf && flushBuf.length > 0) {
-            mp3Chunks.push(new Int8Array(flushBuf));
+            mp3Chunks.push(flushBuf);
         }
 
         return new Blob(mp3Chunks, { type: 'audio/mpeg' });
+    }
+
+    /**
+     * Core offline MP3 rendering engine shared by both single-part export and batch export.
+     */
+    async function renderScoreDataToMp3Blob(scoreData, {
+        targetPartId = null,
+        concertPitchHz = state.concertPitchHz || CONFIG.DEFAULT_PITCH_HZ,
+        skipRestsMode = 'tutti',
+        onStage = null,
+        onEncodeProgress = null,
+        isCancelled = () => Boolean(state.mp3ExportCancelled),
+    } = {}) {
+        const partsMap = scoreData.parts || {};
+        const notes = Array.isArray(scoreData.allScoreNotes) ? scoreData.allScoreNotes : [];
+        if (!notes.length) {
+            throw new Error('Score contains no playable notes');
+        }
+
+        if (typeof onStage === 'function') onStage('Loading samples…');
+        const uniquePatches = [...new Set(Object.values(partsMap).map((p) => p.patchId || 'piano'))];
+        await Promise.all(uniquePatches.map((pid) => loadInstrumentBuffersOnce(pid)));
+        if (isCancelled()) throw new Error('MP3_EXPORT_CANCELLED');
+
+        const { ticksToSec: rawTicksToSec } = buildTickToSecondsConverterForScore(scoreData);
+        const { slices, totalRenderedSec, skippedBarsCount, countInClickEvents } = buildMp3TimelineSlices(
+            scoreData,
+            targetPartId,
+            rawTicksToSec,
+            skipRestsMode
+        );
+        const totalScoreSec = Math.max(1.0, totalRenderedSec) + 1.4;
+        const OfflineCtx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+        let sampleRate = 44100;
+        let totalFrames = Math.max(sampleRate, Math.ceil(totalScoreSec * sampleRate));
+        let offlineCtx;
+        try {
+            offlineCtx = new OfflineCtx(2, totalFrames, sampleRate);
+        } catch (_) {
+            sampleRate = 22050;
+            totalFrames = Math.max(sampleRate, Math.ceil(totalScoreSec * sampleRate));
+            offlineCtx = new OfflineCtx(2, totalFrames, sampleRate);
+        }
+
+        const masterCompressor = offlineCtx.createDynamicsCompressor();
+        masterCompressor.threshold.setValueAtTime(-10, 0);
+        masterCompressor.knee.setValueAtTime(12, 0);
+        masterCompressor.ratio.setValueAtTime(4, 0);
+        masterCompressor.attack.setValueAtTime(0.005, 0);
+        masterCompressor.release.setValueAtTime(0.22, 0);
+        masterCompressor.connect(offlineCtx.destination);
+
+        const masterBus = offlineCtx.createGain();
+        masterBus.gain.setValueAtTime(0.90, 0);
+        masterBus.connect(masterCompressor);
+
+        // Schedule 1-bar metronome count-in clicks at start when active part enters in Bar 1
+        if (Array.isArray(countInClickEvents) && countInClickEvents.length > 0) {
+            for (let cIdx = 0; cIdx < countInClickEvents.length; cIdx++) {
+                const click = countInClickEvents[cIdx];
+                const t = Math.max(0, click.timeSec);
+                const osc = offlineCtx.createOscillator();
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(click.isDownbeat ? 1180 : 820, t);
+
+                const clickEnv = offlineCtx.createGain();
+                const peak = click.isDownbeat ? 0.42 : 0.25;
+                clickEnv.gain.setValueAtTime(0.0001, t);
+                clickEnv.gain.linearRampToValueAtTime(peak, t + 0.002);
+                clickEnv.gain.exponentialRampToValueAtTime(0.0001, t + 0.045);
+
+                osc.connect(clickEnv);
+                clickEnv.connect(masterBus);
+                osc.start(t);
+                osc.stop(t + 0.05);
+            }
+        }
+
+        const waveReal = new Float32Array([0, 0, 0, 0, 0]);
+        const waveImag = new Float32Array([0, 1, 0.32, 0.10, 0.03]);
+        const smoothPeriodicWave = offlineCtx.createPeriodicWave(waveReal, waveImag);
+
+        // Precompute O(1) 128-entry MIDI -> closest sample buffer LUT per sampled instrument
+        const sampledPatchLut = new Map();
+        for (const [pId, def] of Object.entries(INSTRUMENT_CATALOG)) {
+            if (!def.urls) continue;
+            const cachedBufs = state.instrumentBuffers[pId];
+            if (!cachedBufs || state.instrumentFailed[pId]) continue;
+            const list = [];
+            for (const noteName of Object.keys(def.urls)) {
+                if (cachedBufs.has(noteName)) {
+                    const tBuf = cachedBufs.get(noteName);
+                    const rawAudioBuffer = (tBuf && typeof tBuf.get === 'function') ? tBuf.get() : null;
+                    if (rawAudioBuffer) {
+                        list.push({
+                            midi: noteNameToMidiNumber(noteName),
+                            buffer: rawAudioBuffer,
+                        });
+                    }
+                }
+            }
+            if (list.length > 0) {
+                const lut = new Array(128);
+                for (let midi = 0; midi < 128; midi++) {
+                    let best = list[0];
+                    let bestDist = Math.abs(midi - best.midi);
+                    for (let s = 1; s < list.length; s++) {
+                        const d = Math.abs(midi - list[s].midi);
+                        if (d < bestDist) {
+                            bestDist = d;
+                            best = list[s];
+                        }
+                    }
+                    lut[midi] = best;
+                }
+                sampledPatchLut.set(pId, lut);
+            }
+        }
+
+        const hasHighlight = Boolean(targetPartId && partsMap[targetPartId]);
+        const partChainMap = new Map();
+        for (const p of Object.values(partsMap)) {
+            const isKb = Boolean(
+                p.isKeyboard ||
+                p.defaultHidden ||
+                /\b(harpsichord|cembalo|clavicembalo|clavecin|klavecimbel|clavichord|virginal|spinet|continuo|basso\s*continuo|generalbass|piano|pianoforte|klavier|fortepiano)\b/i.test(p.name || '')
+            );
+            let volPct;
+            if (!hasHighlight) {
+                // Balanced full mix (no highlighted part)
+                volPct = isKb ? 65 : CONFIG.DEFAULT_PART_VOLUME;
+            } else if (p.id === targetPartId) {
+                volPct = CONFIG.HIGHLIGHT_MAIN_VOLUME; // 100%
+            } else {
+                volPct = isKb ? CONFIG.HIGHLIGHT_KEYBOARD_VOLUME : CONFIG.HIGHLIGHT_OTHER_VOLUME; // 50% or 60%
+            }
+
+            const partGain = offlineCtx.createGain();
+            partGain.gain.setValueAtTime(volumePercentToGain(volPct), 0);
+            partGain.connect(masterBus);
+
+            const patchId = p.patchId || 'piano';
+            const def = INSTRUMENT_CATALOG[patchId] || INSTRUMENT_CATALOG.piano;
+            let destNode = partGain;
+
+            if (def.filter) {
+                const filterNode = offlineCtx.createBiquadFilter();
+                filterNode.type = def.filter.type || 'lowpass';
+                filterNode.frequency.setValueAtTime(def.filter.frequency || 1900, 0);
+                filterNode.Q.setValueAtTime(def.filter.Q ?? 0.5, 0);
+                filterNode.connect(partGain);
+                destNode = filterNode;
+            }
+
+            partChainMap.set(p.id, {
+                part: p,
+                patchId,
+                def,
+                destNode,
+                isTarget: hasHighlight && p.id === targetPartId,
+            });
+        }
+
+        if (typeof onStage === 'function') onStage('Rendering audio…');
+
+        const pitchScale = concertPitchHz / 440;
+        const tpWhole = scoreData.ticksPerWhole || 768;
+        let scheduledCount = 0;
+        let lastYield = performance.now();
+
+        for (let sIdx = 0; sIdx < slices.length; sIdx++) {
+            const slice = slices[sIdx];
+            const isLastSlice = sIdx === slices.length - 1;
+
+            for (let i = 0; i < notes.length; i++) {
+                if (isCancelled()) throw new Error('MP3_EXPORT_CANCELLED');
+                const n = notes[i];
+                if (n.ticks >= slice.endTicks) continue;
+                const chain = partChainMap.get(n.partId);
+                if (!chain) continue;
+
+                const noteStartTicks = n.ticks;
+                const noteEndTicks = n.ticks + Math.max(12, Math.round((n.durationWhole || 0.25) * tpWhole));
+                if (noteEndTicks <= slice.startTicks + 6) continue;
+
+                const clippedStartTicks = Math.max(slice.startTicks, noteStartTicks);
+                const clippedEndTicks = Math.min(slice.endTicks, noteEndTicks);
+                if (clippedEndTicks <= clippedStartTicks) continue;
+
+                const startSec = Math.max(0, slice.outputStartSec + (rawTicksToSec(clippedStartTicks) - slice.rawStartSec));
+                const endSecInSlice = slice.outputStartSec + (rawTicksToSec(clippedEndTicks) - slice.rawStartSec);
+                const rawDurSec = Math.max(0.04, endSecInSlice - startSec);
+                const wasCutAtSliceEnd = !isLastSlice && noteEndTicks >= slice.endTicks - 4;
+                const durSec = wasCutAtSliceEnd
+                    ? Math.max(0.035, rawDurSec - 0.01)
+                    : Math.max(0.035, rawDurSec * (chain.def.durationFactor ?? 0.95));
+
+                const noteVel = !hasHighlight
+                    ? (n.velocity || 0.85) * 0.92
+                    : (chain.isTarget
+                        ? Math.min(1, (n.velocity || 0.85) * 1.15)
+                        : ((n.velocity || 0.85) * 0.72));
+
+                const clampedMidi = Math.max(0, Math.min(127, Math.round(n.midi)));
+                const lut = sampledPatchLut.get(chain.patchId);
+                if (lut) {
+                    const bestSample = lut[clampedMidi];
+                    const src = offlineCtx.createBufferSource();
+                    src.buffer = bestSample.buffer;
+                    src.playbackRate.setValueAtTime(pitchScale * Math.pow(2, (n.midi - bestSample.midi) / 12), startSec);
+
+                    const env = offlineCtx.createGain();
+                    const gainScale = chain.patchId === 'harpsichord' ? 0.72 : 0.88;
+                    const peakGain = Math.max(0.001, noteVel * gainScale);
+                    const attackTime = Math.min(chain.def.attack ?? 0.004, durSec * 0.35);
+                    const releaseTime = wasCutAtSliceEnd ? 0.04 : (chain.patchId === 'harpsichord' ? 0.25 : 0.42);
+                    const attackEnd = startSec + Math.max(0.001, attackTime);
+                    const holdEnd = Math.max(attackEnd + 0.002, startSec + durSec);
+                    const releaseEnd = Math.min(totalScoreSec - 0.005, holdEnd + releaseTime);
+
+                    env.gain.setValueAtTime(0.0001, startSec);
+                    env.gain.linearRampToValueAtTime(peakGain, attackEnd);
+                    env.gain.setValueAtTime(peakGain, holdEnd);
+                    env.gain.exponentialRampToValueAtTime(0.0001, Math.max(holdEnd + 0.005, releaseEnd));
+
+                    src.connect(env);
+                    env.connect(chain.destNode);
+                    src.start(startSec);
+                    src.stop(Math.max(holdEnd + 0.01, releaseEnd + 0.02));
+                } else {
+                    const osc = offlineCtx.createOscillator();
+                    osc.setPeriodicWave(smoothPeriodicWave);
+                    const freqHz = concertPitchHz * Math.pow(2, (n.midi - 69) / 12);
+                    osc.frequency.setValueAtTime(freqHz, startSec);
+
+                    const env = offlineCtx.createGain();
+                    const peakGain = Math.max(0.001, noteVel * 0.25);
+                    const attack = Math.min(0.024, durSec * 0.3);
+                    const decay = Math.min(0.10, durSec * 0.4);
+                    const sustainGain = Math.max(0.001, peakGain * 0.82);
+                    const release = wasCutAtSliceEnd ? 0.04 : 0.16;
+                    const attackEnd = startSec + Math.max(0.002, attack);
+                    const decayEnd = Math.max(attackEnd + 0.002, attackEnd + decay);
+                    const holdEnd = Math.max(decayEnd + 0.002, startSec + durSec);
+                    const releaseEnd = Math.min(totalScoreSec - 0.005, holdEnd + release);
+
+                    env.gain.setValueAtTime(0.0001, startSec);
+                    env.gain.linearRampToValueAtTime(peakGain, attackEnd);
+                    env.gain.linearRampToValueAtTime(sustainGain, decayEnd);
+                    env.gain.setValueAtTime(sustainGain, holdEnd);
+                    env.gain.exponentialRampToValueAtTime(0.0001, Math.max(holdEnd + 0.005, releaseEnd));
+
+                    osc.connect(env);
+                    env.connect(chain.destNode);
+                    osc.start(startSec);
+                    osc.stop(Math.max(holdEnd + 0.01, releaseEnd + 0.02));
+                }
+
+                scheduledCount++;
+                if (scheduledCount % 800 === 0 && performance.now() - lastYield >= 24) {
+                    lastYield = performance.now();
+                    await new Promise((r) => window.setTimeout(r, 0));
+                }
+            }
+        }
+
+        if (isCancelled()) throw new Error('MP3_EXPORT_CANCELLED');
+
+        const renderedBuffer = await offlineCtx.startRendering();
+        if (isCancelled()) throw new Error('MP3_EXPORT_CANCELLED');
+
+        if (typeof onStage === 'function') onStage('Encoding MP3…');
+        const mp3Blob = await encodeAudioBufferToMp3Blob(renderedBuffer, {
+            onProgress: onEncodeProgress,
+            isCancelled,
+        });
+        if (isCancelled()) throw new Error('MP3_EXPORT_CANCELLED');
+
+        return { mp3Blob, skippedBarsCount };
     }
 
     async function exportHighlightedPartMp3(targetPartId) {
@@ -6449,6 +6868,11 @@
         const targetPart = state.parts[targetPartId];
         if (!targetPart) return;
 
+        if (state.isBatchExportingMp3) {
+            toast('A batch MP3 export is currently in progress.', 'info', 2600);
+            return;
+        }
+
         // If this part is already rendering an MP3, clicking its MP3 button again opens the Cancel confirmation splash
         if (state.isExportingMp3) {
             if (targetPart.isExportingMp3) {
@@ -6457,7 +6881,6 @@
             return;
         }
 
-        // Pause any active playback and block the Play button with the animated loading spinner during MP3 rendering
         if (state.isPlaying) {
             pausePlayback(true);
         }
@@ -6465,269 +6888,38 @@
         state.isExportingMp3 = true;
         state.mp3ExportCancelled = false;
         targetPart.isExportingMp3 = true;
-        targetPart.mp3ProgressText = 'MP3';
+        targetPart.mp3ProgressText = '…';
         updatePlayPauseButtonUI();
         renderPartMixerUI();
         toast(`Rendering MP3 for ${targetPart.name} (click the spinning MP3 button again to cancel)…`, 'info', 4000);
 
         try {
-            // Ensure required instrument sample buffers (e.g., Grand Piano) are loaded
-            const uniquePatches = [...new Set(Object.values(state.parts).map((p) => p.patchId || 'piano'))];
-            await Promise.all(uniquePatches.map((pid) => loadInstrumentBuffersOnce(pid)));
-
-            const { ticksToSec: rawTicksToSec } = buildTickToSecondsConverterAt100PercentTempo();
-            const { slices, totalRenderedSec, skippedBarsCount, countInClickEvents } = buildMp3TimelineSlicesForPart(targetPartId, rawTicksToSec);
-            const totalScoreSec = Math.max(1.0, totalRenderedSec) + 1.4;
-            const OfflineCtx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
-            let sampleRate = 44100;
-            let totalFrames = Math.max(sampleRate, Math.ceil(totalScoreSec * sampleRate));
-            let offlineCtx;
-            try {
-                offlineCtx = new OfflineCtx(2, totalFrames, sampleRate);
-            } catch (_) {
-                // Fallback to 22.05 kHz on low-memory mobile devices for very long movements
-                sampleRate = 22050;
-                totalFrames = Math.max(sampleRate, Math.ceil(totalScoreSec * sampleRate));
-                offlineCtx = new OfflineCtx(2, totalFrames, sampleRate);
-            }
-
-            // Master bus compressor & limiter protection matching live engine
-            const masterCompressor = offlineCtx.createDynamicsCompressor();
-            masterCompressor.threshold.setValueAtTime(-10, 0);
-            masterCompressor.knee.setValueAtTime(12, 0);
-            masterCompressor.ratio.setValueAtTime(4, 0);
-            masterCompressor.attack.setValueAtTime(0.005, 0);
-            masterCompressor.release.setValueAtTime(0.22, 0);
-            masterCompressor.connect(offlineCtx.destination);
-
-            const masterBus = offlineCtx.createGain();
-            masterBus.gain.setValueAtTime(0.90, 0);
-            masterBus.connect(masterCompressor);
-
-            // Schedule 1-bar count-in clicks at the very start ONLY when a vocal part starts from Bar 1
-            if (Array.isArray(countInClickEvents) && countInClickEvents.length > 0) {
-                for (let cIdx = 0; cIdx < countInClickEvents.length; cIdx++) {
-                    const click = countInClickEvents[cIdx];
-                    const t = Math.max(0, click.timeSec);
-                    const osc = offlineCtx.createOscillator();
-                    osc.type = 'triangle';
-                    osc.frequency.setValueAtTime(click.isDownbeat ? 1180 : 820, t);
-
-                    const clickEnv = offlineCtx.createGain();
-                    const peak = click.isDownbeat ? 0.42 : 0.25;
-                    clickEnv.gain.setValueAtTime(0.0001, t);
-                    clickEnv.gain.linearRampToValueAtTime(peak, t + 0.002);
-                    clickEnv.gain.exponentialRampToValueAtTime(0.0001, t + 0.045);
-
-                    osc.connect(clickEnv);
-                    clickEnv.connect(masterBus);
-                    osc.start(t);
-                    osc.stop(t + 0.05);
+            const { mp3Blob, skippedBarsCount } = await renderScoreDataToMp3Blob(
+                {
+                    parts: state.parts,
+                    allScoreNotes: state.allScoreNotes,
+                    barData: state.barData,
+                    totalMusicalTicks: state.totalMusicalTicks,
+                    baseScoreBpm: state.baseScoreBpm,
+                    ticksPerWhole: state.ticksPerWhole,
+                },
+                {
+                    targetPartId,
+                    concertPitchHz: state.concertPitchHz,
+                    skipRestsMode: 'tutti',
+                    onStage: (stage) => {
+                        if (stage.includes('Rendering')) updateExportingMp3ButtonProgress(targetPart, 'Mix…');
+                        else if (stage.includes('Encoding')) updateExportingMp3ButtonProgress(targetPart, '0%');
+                    },
+                    onEncodeProgress: (pct) => updateExportingMp3ButtonProgress(targetPart, `${pct}%`),
+                    isCancelled: () => Boolean(state.mp3ExportCancelled),
                 }
-            }
+            );
 
-            // Precompute custom PeriodicWave for 'wave' (Smooth Wave) instrument
-            const waveReal = new Float32Array([0, 0, 0, 0, 0]);
-            const waveImag = new Float32Array([0, 1, 0.32, 0.10, 0.03]);
-            const smoothPeriodicWave = offlineCtx.createPeriodicWave(waveReal, waveImag);
-
-            // Extract decoded AudioBuffers for all sampled instruments (Grand Piano, Harpsichord, etc.)
-            const sampledPatchMap = new Map();
-            for (const [pId, def] of Object.entries(INSTRUMENT_CATALOG)) {
-                if (!def.urls) continue;
-                const cachedBufs = state.instrumentBuffers[pId];
-                if (!cachedBufs || state.instrumentFailed[pId]) continue;
-                const list = [];
-                for (const noteName of Object.keys(def.urls)) {
-                    if (cachedBufs.has(noteName)) {
-                        const tBuf = cachedBufs.get(noteName);
-                        const rawAudioBuffer = (tBuf && typeof tBuf.get === 'function') ? tBuf.get() : null;
-                        if (rawAudioBuffer) {
-                            list.push({
-                                midi: noteNameToMidiNumber(noteName),
-                                buffer: rawAudioBuffer,
-                            });
-                        }
-                    }
-                }
-                if (list.length > 0) {
-                    sampledPatchMap.set(pId, list);
-                }
-            }
-
-            // Build per-part gain & filter nodes with exact Highlighted Volume Balance (100% / 60% / 50%)
-            const partChainMap = new Map();
-            for (const p of Object.values(state.parts)) {
-                let highlightVolPct;
-                if (p.id === targetPartId) {
-                    highlightVolPct = CONFIG.HIGHLIGHT_MAIN_VOLUME; // 100%
-                } else {
-                    const isKb = Boolean(
-                        p.isKeyboard ||
-                        p.defaultHidden ||
-                        /\b(harpsichord|cembalo|clavicembalo|clavecin|klavecimbel|clavichord|virginal|spinet|continuo|basso\s*continuo|generalbass|piano|pianoforte|klavier|fortepiano)\b/i.test(p.name || '')
-                    );
-                    highlightVolPct = isKb ? CONFIG.HIGHLIGHT_KEYBOARD_VOLUME : CONFIG.HIGHLIGHT_OTHER_VOLUME; // 50% or 60%
-                }
-
-                const partGain = offlineCtx.createGain();
-                partGain.gain.setValueAtTime(volumePercentToGain(highlightVolPct), 0);
-                partGain.connect(masterBus);
-
-                const patchId = p.patchId || 'piano';
-                const def = INSTRUMENT_CATALOG[patchId] || INSTRUMENT_CATALOG.piano;
-                let destNode = partGain;
-
-                if (def.filter) {
-                    const filterNode = offlineCtx.createBiquadFilter();
-                    filterNode.type = def.filter.type || 'lowpass';
-                    filterNode.frequency.setValueAtTime(def.filter.frequency || 1900, 0);
-                    filterNode.Q.setValueAtTime(def.filter.Q ?? 0.5, 0);
-                    filterNode.connect(partGain);
-                    destNode = filterNode;
-                }
-
-                partChainMap.set(p.id, {
-                    part: p,
-                    patchId,
-                    def,
-                    destNode,
-                    isTarget: p.id === targetPartId,
-                });
-            }
-
-            const pitchScale = state.concertPitchHz / 440;
-            const tpWhole = state.ticksPerWhole || 768;
-            let scheduledCount = 0;
-
-            // Schedule all score notes across the active timeline slices (with multibar rests skipped to the -1 bar)
-            for (let sIdx = 0; sIdx < slices.length; sIdx++) {
-                const slice = slices[sIdx];
-                const isLastSlice = sIdx === slices.length - 1;
-
-                for (let i = 0; i < state.allScoreNotes.length; i++) {
-                    if (state.mp3ExportCancelled) {
-                        throw new Error('MP3_EXPORT_CANCELLED');
-                    }
-                    const n = state.allScoreNotes[i];
-                    const chain = partChainMap.get(n.partId);
-                    if (!chain) continue;
-
-                    const noteStartTicks = n.ticks;
-                    const noteEndTicks = n.ticks + Math.max(12, Math.round((n.durationWhole || 0.25) * tpWhole));
-
-                    // Skip notes completely outside this kept slice
-                    if (noteEndTicks <= slice.startTicks + 6 || noteStartTicks >= slice.endTicks) continue;
-
-                    // Clip note to slice boundaries (so tied accompaniment notes into a -1 bar sound on Beat 1,
-                    // and notes before a skipped multibar rest don't bleed across the cut)
-                    const clippedStartTicks = Math.max(slice.startTicks, noteStartTicks);
-                    const clippedEndTicks = Math.min(slice.endTicks, noteEndTicks);
-                    if (clippedEndTicks <= clippedStartTicks) continue;
-
-                    const startSec = slice.outputStartSec + (rawTicksToSec(clippedStartTicks) - slice.rawStartSec);
-                    const endSecInSlice = slice.outputStartSec + (rawTicksToSec(clippedEndTicks) - slice.rawStartSec);
-                    const rawDurSec = Math.max(0.05, endSecInSlice - startSec);
-                    const wasCutAtSliceEnd = !isLastSlice && noteEndTicks >= slice.endTicks - 4;
-                    const durSec = wasCutAtSliceEnd
-                        ? Math.max(0.04, rawDurSec - 0.01)
-                        : (rawDurSec * (chain.def.durationFactor ?? 0.95));
-
-                    const noteVel = chain.isTarget
-                        ? Math.min(1, (n.velocity || 0.85) * 1.15)
-                        : ((n.velocity || 0.85) * 0.72);
-
-                    const sampleList = sampledPatchMap.get(chain.patchId);
-                    if (sampleList && sampleList.length > 0) {
-                        // Find closest sampled note for this instrument (Grand Piano or Harpsichord)
-                        let bestSample = sampleList[0];
-                        let bestDist = Math.abs(n.midi - bestSample.midi);
-                        for (let s = 1; s < sampleList.length; s++) {
-                            const cand = sampleList[s];
-                            const d = Math.abs(n.midi - cand.midi);
-                            if (d < bestDist) {
-                                bestDist = d;
-                                bestSample = cand;
-                            }
-                        }
-
-                        const src = offlineCtx.createBufferSource();
-                        src.buffer = bestSample.buffer;
-                        src.playbackRate.setValueAtTime(pitchScale * Math.pow(2, (n.midi - bestSample.midi) / 12), startSec);
-
-                        const env = offlineCtx.createGain();
-                        const gainScale = chain.patchId === 'harpsichord' ? 0.72 : 0.88;
-                        const peakGain = noteVel * gainScale;
-                        const attackTime = chain.def.attack ?? 0.004;
-                        const releaseTime = wasCutAtSliceEnd ? 0.04 : (chain.patchId === 'harpsichord' ? 0.25 : 0.42);
-                        env.gain.setValueAtTime(0.0001, startSec);
-                        env.gain.linearRampToValueAtTime(peakGain, startSec + attackTime);
-                        env.gain.setValueAtTime(peakGain, startSec + durSec);
-                        env.gain.exponentialRampToValueAtTime(0.0001, startSec + durSec + releaseTime);
-
-                        src.connect(env);
-                        env.connect(chain.destNode);
-                        src.start(startSec);
-                        src.stop(startSec + durSec + releaseTime + 0.02);
-                    } else {
-                        // Smooth Wave (or fallback synth)
-                        const osc = offlineCtx.createOscillator();
-                        osc.setPeriodicWave(smoothPeriodicWave);
-                        const freqHz = state.concertPitchHz * Math.pow(2, (n.midi - 69) / 12);
-                        osc.frequency.setValueAtTime(freqHz, startSec);
-
-                        const env = offlineCtx.createGain();
-                        const peakGain = noteVel * 0.25; // Matches -12 dB per-voice headroom
-                        const attack = 0.024;
-                        const decay = 0.10;
-                        const sustainGain = peakGain * 0.82;
-                        const release = wasCutAtSliceEnd ? 0.04 : 0.16;
-
-                        env.gain.setValueAtTime(0.0001, startSec);
-                        env.gain.linearRampToValueAtTime(peakGain, startSec + attack);
-                        env.gain.linearRampToValueAtTime(sustainGain, startSec + attack + Math.min(decay, durSec * 0.5));
-                        env.gain.setValueAtTime(sustainGain, startSec + Math.max(attack, durSec));
-                        env.gain.exponentialRampToValueAtTime(0.0001, startSec + Math.max(attack, durSec) + release);
-
-                        osc.connect(env);
-                        env.connect(chain.destNode);
-                        osc.start(startSec);
-                        osc.stop(startSec + Math.max(attack, durSec) + release + 0.02);
-                    }
-
-                    scheduledCount++;
-                    if (scheduledCount % 1400 === 0) {
-                        await new Promise((r) => window.setTimeout(r, 0));
-                    }
-                }
-            }
-
-            if (state.mp3ExportCancelled) {
-                throw new Error('MP3_EXPORT_CANCELLED');
-            }
-
-            const renderedBuffer = await offlineCtx.startRendering();
-            if (state.mp3ExportCancelled) {
-                throw new Error('MP3_EXPORT_CANCELLED');
-            }
-
-            const mp3Blob = await encodeAudioBufferToMp3Blob(renderedBuffer, targetPart);
-            if (state.mp3ExportCancelled) {
-                throw new Error('MP3_EXPORT_CANCELLED');
-            }
-
-            const cleanScoreName = (state.scoreTitle || 'Score').replace(/[\\/:*?"<>|]+/g, '').trim();
-            const cleanPartName = (targetPart.name || 'Part').replace(/[\\/:*?"<>|]+/g, '').trim();
+            const cleanScoreName = sanitizeDownloadFileName(state.scoreFileBaseName || state.scoreTitle || 'Score');
+            const cleanPartName = sanitizeDownloadFileName(targetPart.name || 'Part', 'Part');
             const fileName = `${cleanScoreName} - ${cleanPartName}.mp3`;
-
-            const url = URL.createObjectURL(mp3Blob);
-            const a = document.createElement('a');
-            a.href = url;
-            a.download = fileName;
-            document.body.appendChild(a);
-            a.click();
-            a.remove();
-            window.setTimeout(() => URL.revokeObjectURL(url), 15000);
+            triggerBlobDownload(mp3Blob, fileName);
 
             const skipMsg = skippedBarsCount > 0 ? ` (skipped ${skippedBarsCount} multi-rest bars)` : '';
             toast(`Downloaded "${fileName}"${skipMsg}`, 'success', 3800);
@@ -6748,6 +6940,611 @@
             targetPart.mp3ProgressText = '';
             updatePlayPauseButtonUI();
             renderPartMixerUI();
+        }
+    }
+
+    // ===========================================
+    // BATCH MP3 EXPORT FOR ALL LOADED SCORES
+    // ===========================================
+
+    function getAllLoadedBatchEntries() {
+        const list = [];
+        const userEntries = Array.isArray(state.userPlaylistEntries) ? state.userPlaylistEntries : [];
+        for (const entry of userEntries) {
+            if (!entry || !entry.buffer) continue;
+            list.push({
+                kind: 'user',
+                id: entry.id,
+                fileName: entry.fileName,
+                baseName: stripScoreExtension(entry.fileName) || entry.label || 'Score',
+                label: entry.label || stripScoreExtension(entry.fileName) || 'Score',
+                format: (entry.format || entry.fileName.split('.').pop() || 'xml').toLowerCase(),
+                buffer: entry.buffer,
+                entry,
+            });
+        }
+        const builtinEntries = getScoresFolderEntries();
+        for (const entry of builtinEntries) {
+            list.push({
+                kind: 'builtin',
+                id: entry.fileName,
+                fileName: entry.fileName,
+                baseName: stripScoreExtension(entry.fileName) || entry.label || 'Score',
+                label: entry.label || stripScoreExtension(entry.fileName) || 'Score',
+                format: (entry.format || entry.fileName.split('.').pop() || 'mxl').toLowerCase(),
+                entry,
+            });
+        }
+        if (list.length === 0 && state.scoreLoaded && state.allScoreNotes.length > 0) {
+            list.push({
+                kind: 'live',
+                id: 'live',
+                fileName: state.scoreFileBaseName || state.scoreTitle || 'Score',
+                baseName: state.scoreFileBaseName || state.scoreTitle || 'Score',
+                label: state.scoreTitle || state.scoreFileBaseName || 'Loaded Score',
+                format: 'live',
+            });
+        }
+        return list;
+    }
+
+    function syncBatchMp3ButtonState() {
+        if (!dom.batchMp3ExportBtn) return;
+        const count = getAllLoadedBatchEntries().length;
+        dom.batchMp3ExportBtn.disabled = count === 0 || state.isImportingFolder;
+        dom.batchMp3ExportBtn.title = count > 0
+            ? `Generate and download MP3 files for all ${count} loaded ${count === 1 ? 'score' : 'scores'}`
+            : 'Load a score or folder first to batch-export MP3 files';
+    }
+
+    async function loadContentForBatchEntry(item) {
+        if (item.kind === 'live') return null;
+        if (item.kind === 'user') {
+            const isMxl = item.format === 'mxl' || item.fileName.toLowerCase().endsWith('.mxl');
+            const isMidi = item.format === 'mid' || item.format === 'midi' || /\.(mid|midi)$/i.test(item.fileName);
+            if (isMidi) return convertMidiBufferToMusicXML(item.buffer, item.baseName);
+            if (isMxl) return arrayBufferToBinaryString(item.buffer);
+            return new TextDecoder('utf-8').decode(item.buffer);
+        }
+        // Built-in Scores/ entry
+        const entry = item.entry;
+        const isMxl = item.format === 'mxl' || item.fileName.toLowerCase().endsWith('.mxl');
+        const isMidi = item.format === 'mid' || item.format === 'midi' || /\.(mid|midi)$/i.test(item.fileName);
+        if (entry.base64) {
+            if (isMidi) {
+                const bytes = Uint8Array.from(window.atob(entry.base64), (c) => c.charCodeAt(0));
+                return convertMidiBufferToMusicXML(bytes.buffer, item.baseName);
+            }
+            if (isMxl) return window.atob(entry.base64);
+            const bytes = Uint8Array.from(window.atob(entry.base64), (c) => c.charCodeAt(0));
+            return new TextDecoder('utf-8').decode(bytes);
+        }
+        const encodedPath = `Scores/${encodeScoreRelativePath(entry.fileName)}`;
+        const resp = await fetch(encodedPath);
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        if (isMidi) return convertMidiBufferToMusicXML(await resp.arrayBuffer(), item.baseName);
+        if (isMxl) return arrayBufferToBinaryString(await resp.arrayBuffer());
+        return await resp.text();
+    }
+
+    /**
+     * Parses a MusicXML / MXL string via OSMD without calling osmd.render() (zero SVG layout),
+     * extracting the exact parts, barData, and sounding notes needed for offline MP3 rendering.
+     */
+    async function extractHeadlessScoreDataForMp3(content) {
+        const dummy = document.createElement('div');
+        dummy.style.cssText = 'position:fixed;left:-9999px;top:-9999px;width:800px;height:1px;overflow:hidden;pointer-events:none;visibility:hidden;';
+        document.body.appendChild(dummy);
+        try {
+            const osmd = new opensheetmusicdisplay.OpenSheetMusicDisplay(dummy, {
+                autoResize: false,
+                backend: 'svg',
+                drawTitle: false,
+                followCursor: false,
+            });
+            await osmd.load(content);
+            const sheet = osmd.sheet;
+            if (!sheet) throw new Error('Invalid score sheet');
+
+            const rawXmlPartMeta = parseRawXmlPartMetadata(content);
+            const ticksPerWhole = state.ticksPerWhole || getTicksPerWhole();
+            const toTicks = (rv) => Math.max(0, Math.round((rv || 0) * ticksPerWhole));
+            const baseScoreBpm = sheet.DefaultStartTempoInBpm || CONFIG.DEFAULT_BPM;
+
+            const sourceMeasures = sheet.SourceMeasures || [];
+            const barData = [];
+            let runningBpm = baseScoreBpm;
+            for (let i = 0; i < sourceMeasures.length; i++) {
+                const m = sourceMeasures[i];
+                if (m.TempoInBPM && m.TempoInBPM > 0) runningBpm = m.TempoInBPM;
+                const startWhole = m.AbsoluteTimestamp?.RealValue ?? 0;
+                const durWhole = m.Duration?.RealValue ?? 1;
+                const ts = m.ActiveTimeSignature;
+                barData.push({
+                    barNumber: m.MeasureNumber || (i + 1),
+                    measureIndex: i,
+                    startTicks: toTicks(startWhole),
+                    endTicks: toTicks(startWhole + durWhole),
+                    durationRealValue: durWhole,
+                    numerator: ts?.Numerator || 4,
+                    denominator: ts?.Denominator || 4,
+                    bpm: runningBpm,
+                });
+            }
+
+            const parts = {};
+            const instToPartId = new Map();
+            const instruments = Array.isArray(sheet.Instruments) ? sheet.Instruments : [];
+            const rawPartInfos = instruments.map((inst, idx) => {
+                const partId = inst.IdString || `part_${inst.Id ?? idx}`;
+                instToPartId.set(inst, partId);
+                const xmlMeta = rawXmlPartMeta[partId] || null;
+                const partName = (inst.Name || inst.NameLabel?.text || xmlMeta?.partName || `Part ${idx + 1}`).trim();
+                const subInst = inst.SubInstruments && inst.SubInstruments[0];
+                let hasLyrics = false;
+                try {
+                    if (Array.isArray(inst.Voices)) {
+                        for (const v of inst.Voices) {
+                            if (Array.isArray(v.VoiceEntries)) {
+                                for (const ve of v.VoiceEntries) {
+                                    if (ve.LyricsEntries && (ve.LyricsEntries.length > 0 || ve.LyricsEntries.size > 0)) {
+                                        hasLyrics = true;
+                                        break;
+                                    }
+                                }
+                            }
+                            if (hasLyrics) break;
+                        }
+                    }
+                } catch (_) { /* ignore */ }
+                return {
+                    partId,
+                    name: partName,
+                    xmlMeta,
+                    subInstrumentName: subInst?.name || '',
+                    midiInstrumentId: inst.MidiInstrumentId ?? subInst?.midiInstrumentID,
+                    hasLyrics,
+                };
+            });
+
+            const counts = new Map();
+            for (const p of rawPartInfos) {
+                const k = (p.name || 'Part').toLowerCase();
+                counts.set(k, (counts.get(k) || 0) + 1);
+            }
+            const seen = new Map();
+            for (const p of rawPartInfos) {
+                const base = (p.name || 'Part').trim();
+                const k = base.toLowerCase();
+                if ((counts.get(k) || 0) > 1) {
+                    const num = (seen.get(k) || 0) + 1;
+                    seen.set(k, num);
+                    p.name = `${base} ${num}`;
+                } else {
+                    p.name = base;
+                }
+            }
+
+            const isKbFlags = rawPartInfos.map((info) => isHarpsichordOrPianoPart(info, rawPartInfos));
+            const hasNonKb = isKbFlags.some((f) => !f);
+
+            rawPartInfos.forEach((pInfo, idx) => {
+                const detected = detectPartInstrument(pInfo, rawPartInfos);
+                const isKeyboard = isKbFlags[idx];
+                const defaultPatch = (state.soundPreset !== 'auto' && INSTRUMENT_CATALOG[state.soundPreset])
+                    ? state.soundPreset
+                    : detected.patchId;
+                parts[pInfo.partId] = {
+                    id: pInfo.partId,
+                    name: pInfo.name,
+                    patchId: defaultPatch,
+                    detectedPatchId: detected.patchId,
+                    isVocal: detected.isVocal,
+                    isKeyboard,
+                    defaultHidden: hasNonKb && isKeyboard,
+                };
+            });
+
+            const allScoreNotes = [];
+            let maxNoteEndTicks = 0;
+
+            for (let mIdx = 0; mIdx < sourceMeasures.length; mIdx++) {
+                const sm = sourceMeasures[mIdx];
+                if (!sm || !Array.isArray(sm.VerticalSourceStaffEntryContainers)) continue;
+                const mStartRv = sm.AbsoluteTimestamp?.RealValue ?? 0;
+
+                for (const container of sm.VerticalSourceStaffEntryContainers) {
+                    if (!container || !Array.isArray(container.StaffEntries)) continue;
+                    const relRv = container.Timestamp?.RealValue ?? 0;
+                    const onsetTicks = toTicks(mStartRv + relRv);
+
+                    for (const se of container.StaffEntries) {
+                        if (!se || !Array.isArray(se.VoiceEntries)) continue;
+                        const inst = se.ParentStaff?.ParentInstrument;
+                        const partId = inst ? (instToPartId.get(inst) || inst.IdString || `part_${inst.Id ?? 0}`) : 'part_0';
+
+                        for (const ve of se.VoiceEntries) {
+                            if (!ve || !Array.isArray(ve.Notes)) continue;
+                            for (const note of ve.Notes) {
+                                if (!note || (typeof note.isRest === 'function' && note.isRest()) || !note.Pitch || note.isGrace) continue;
+                                const writtenDur = note.Length?.RealValue ?? 0;
+                                if (writtenDur <= 0.0005) continue;
+                                const isTieCont = Boolean(note.NoteTie && note.NoteTie.StartNote !== note);
+                                if (isTieCont) continue;
+                                const midi = extractMidiNote(note);
+                                if (midi === null) continue;
+
+                                let durWhole = writtenDur;
+                                if (note.NoteTie && Array.isArray(note.NoteTie.Notes) && note.NoteTie.Notes.length > 0) {
+                                    durWhole = note.NoteTie.Notes.reduce((sum, tn) => sum + (tn.Length?.RealValue ?? 0), 0);
+                                }
+                                const endTicks = onsetTicks + toTicks(durWhole);
+                                if (endTicks > maxNoteEndTicks) maxNoteEndTicks = endTicks;
+                                allScoreNotes.push({
+                                    ticks: onsetTicks,
+                                    durationWhole: durWhole,
+                                    midi,
+                                    partId,
+                                    velocity: 0.85,
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+
+            allScoreNotes.sort((a, b) => a.ticks - b.ticks);
+            const lastBarEnd = barData.length ? barData[barData.length - 1].endTicks : 0;
+            const totalMusicalTicks = Math.max(lastBarEnd, maxNoteEndTicks, 1);
+
+            return { parts, allScoreNotes, barData, totalMusicalTicks, baseScoreBpm, ticksPerWhole };
+        } finally {
+            dummy.remove();
+        }
+    }
+
+    function findMatchingPartIdForBatch(partsMap, chosenPartName) {
+        if (!chosenPartName || !partsMap) return null;
+        const partList = Object.values(partsMap);
+        if (!partList.length) return null;
+        const target = chosenPartName.trim().toLowerCase();
+
+        // 1. Exact case-insensitive match
+        const exact = partList.find((p) => (p.name || '').trim().toLowerCase() === target);
+        if (exact) return exact.id;
+
+        // 2. Prefix / base voice match (e.g. "Soprano" matches "Soprano 1" or "Soprano I")
+        const prefix = partList.find((p) => {
+            const n = (p.name || '').trim().toLowerCase();
+            return n.startsWith(`${target} `) || n.startsWith(`${target}-`) || n.startsWith(`${target}.`);
+        });
+        if (prefix) return prefix.id;
+
+        // 3. Reverse base match (e.g. "Soprano 1" -> "Soprano" if score has single Soprano)
+        const targetBase = target.replace(/\s+[1234i]+$/i, '').trim();
+        if (targetBase && targetBase !== target) {
+            const baseMatch = partList.find((p) => (p.name || '').trim().toLowerCase() === targetBase);
+            if (baseMatch) return baseMatch.id;
+        }
+        return null;
+    }
+
+    async function discoverPartNamesAcrossBatchEntries(entries) {
+        const namesInOrder = [];
+        const seenLower = new Set();
+        const addName = (raw) => {
+            const clean = String(raw || '').trim();
+            if (!clean) return;
+            const key = clean.toLowerCase();
+            if (!seenLower.has(key)) {
+                seenLower.add(key);
+                namesInOrder.push(clean);
+            }
+        };
+
+        // Include currently loaded score's parts first (instant, preserves exact numbering)
+        if (state.scoreLoaded) {
+            for (const p of Object.values(state.parts)) {
+                addName(p.name);
+            }
+        }
+
+        // Fast-scan XML headers of up to 40 loaded entries (text XML is instant; MXL uses lightweight OSMD load if needed)
+        const limit = Math.min(entries.length, 40);
+        for (let i = 0; i < limit; i++) {
+            const item = entries[i];
+            if (item.kind === 'live') continue;
+            if (Array.isArray(item.entry?._cachedPartNames)) {
+                item.entry._cachedPartNames.forEach(addName);
+                continue;
+            }
+            try {
+                const content = await loadContentForBatchEntry(item);
+                const found = [];
+                if (typeof content === 'string' && content.trim().startsWith('<')) {
+                    const meta = parseRawXmlPartMetadata(content);
+                    const rawNames = Object.values(meta).map((m) => m.partName).filter(Boolean);
+                    const counts = new Map();
+                    rawNames.forEach((n) => counts.set(n.toLowerCase(), (counts.get(n.toLowerCase()) || 0) + 1));
+                    const idxMap = new Map();
+                    for (const n of rawNames) {
+                        const k = n.toLowerCase();
+                        if ((counts.get(k) || 0) > 1) {
+                            const num = (idxMap.get(k) || 0) + 1;
+                            idxMap.set(k, num);
+                            found.push(`${n} ${num}`);
+                        } else {
+                            found.push(n);
+                        }
+                    }
+                } else if (content) {
+                    const parsed = await extractHeadlessScoreDataForMp3(content);
+                    Object.values(parsed.parts).forEach((p) => found.push(p.name));
+                }
+                if (item.entry) item.entry._cachedPartNames = found;
+                found.forEach(addName);
+            } catch (_) { /* skip unreadable file during preview scan */ }
+        }
+        return namesInOrder;
+    }
+
+    function syncBatchMp3ModalControls() {
+        const partSel = document.getElementById('batchMp3PartSelect');
+        const skipCb = document.getElementById('batchMp3SkipRestsCheckbox');
+        const skipRow = document.getElementById('batchMp3SkipRestsRow');
+        const p440 = document.getElementById('batchMp3Pitch440Btn');
+        const p415 = document.getElementById('batchMp3Pitch415Btn');
+
+        const hasPart = Boolean(partSel && partSel.value);
+        if (skipCb) {
+            skipCb.disabled = !hasPart || state.isBatchExportingMp3;
+            if (!hasPart) skipCb.checked = false;
+        }
+        if (skipRow) {
+            skipRow.classList.toggle('is-disabled', !hasPart);
+        }
+        if (p440) p440.classList.toggle('active', state.batchMp3PitchHz === CONFIG.DEFAULT_PITCH_HZ);
+        if (p415) p415.classList.toggle('active', state.batchMp3PitchHz === CONFIG.BAROQUE_PITCH_HZ);
+    }
+
+    async function openBatchMp3Modal() {
+        if (state.isExportingMp3) {
+            toast('Wait for the current MP3 export to finish first.', 'info', 2600);
+            return;
+        }
+        const entries = getAllLoadedBatchEntries();
+        if (entries.length === 0) {
+            toast('Load a score or folder first to export MP3 files.', 'info', 2600);
+            return;
+        }
+
+        const modal = document.getElementById('batchMp3Modal');
+        const countDesc = document.getElementById('batchMp3FileCountDesc');
+        const partSel = document.getElementById('batchMp3PartSelect');
+        const formEl = document.getElementById('batchMp3Form');
+        const progBox = document.getElementById('batchMp3ProgressBox');
+        const startBtn = document.getElementById('startBatchMp3Btn');
+        const cancelBtn = document.getElementById('cancelBatchMp3Btn');
+
+        state.batchMp3PitchHz = state.concertPitchHz || CONFIG.DEFAULT_PITCH_HZ;
+        if (formEl) formEl.hidden = false;
+        if (progBox) progBox.hidden = true;
+        if (startBtn) {
+            startBtn.hidden = false;
+            startBtn.disabled = false;
+            startBtn.textContent = entries.length === 1 ? 'Generate & Download MP3' : `Generate & Download ${entries.length} MP3s`;
+        }
+        if (cancelBtn) cancelBtn.textContent = 'Close';
+        if (countDesc) {
+            countDesc.textContent = `Ready to export ${entries.length} loaded ${entries.length === 1 ? 'file' : 'files'} to MP3 (100% tempo).`;
+        }
+        if (partSel) {
+            partSel.innerHTML = '<option value="">None — Balanced full mix (no highlight)</option>';
+            partSel.disabled = true;
+        }
+        syncBatchMp3ModalControls();
+        if (modal) modal.hidden = false;
+
+        // Discover parts across all loaded files and pre-select currently highlighted part if any
+        const discoveredNames = await discoverPartNamesAcrossBatchEntries(entries);
+        if (partSel) {
+            partSel.innerHTML = '<option value="">None — Balanced full mix (no highlight)</option>';
+            for (const name of discoveredNames) {
+                const opt = document.createElement('option');
+                opt.value = name;
+                opt.textContent = name;
+                partSel.appendChild(opt);
+            }
+            const activeHl = Object.values(state.parts).find((p) => p.highlighted && !p.hidden);
+            if (activeHl && discoveredNames.some((n) => n.toLowerCase() === activeHl.name.toLowerCase())) {
+                partSel.value = discoveredNames.find((n) => n.toLowerCase() === activeHl.name.toLowerCase());
+            }
+            partSel.disabled = false;
+        }
+        syncBatchMp3ModalControls();
+    }
+
+    function closeBatchMp3Modal() {
+        const modal = document.getElementById('batchMp3Modal');
+        if (state.isBatchExportingMp3) {
+            confirmCancelActiveMp3Export();
+            return;
+        }
+        if (modal) modal.hidden = true;
+    }
+
+    function updateBatchMp3ProgressUI({ title, stats, fileName, percent }) {
+        const titleEl = document.getElementById('batchMp3ProgressTitle');
+        const statsEl = document.getElementById('batchMp3ProgressStats');
+        const fileEl = document.getElementById('batchMp3ProgressFile');
+        const pctEl = document.getElementById('batchMp3ProgressPercent');
+        const fillEl = document.getElementById('batchMp3ProgressFill');
+        const trackEl = document.getElementById('batchMp3ProgressTrack');
+
+        if (titleEl && title !== undefined) titleEl.textContent = title;
+        if (statsEl && stats !== undefined) statsEl.textContent = stats;
+        if (fileEl && fileName !== undefined) fileEl.textContent = fileName;
+        if (typeof percent === 'number' && !Number.isNaN(percent)) {
+            const clamped = Math.max(0, Math.min(100, Math.round(percent)));
+            if (pctEl) pctEl.textContent = `${clamped}%`;
+            if (fillEl) {
+                fillEl.classList.remove('indeterminate');
+                fillEl.style.width = `${clamped}%`;
+            }
+            if (trackEl) trackEl.setAttribute('aria-valuenow', String(clamped));
+        }
+    }
+
+    async function runBatchMp3Export() {
+        if (state.isBatchExportingMp3 || state.isExportingMp3) return;
+        const entries = getAllLoadedBatchEntries();
+        if (entries.length === 0) return;
+
+        const partSel = document.getElementById('batchMp3PartSelect');
+        const skipCb = document.getElementById('batchMp3SkipRestsCheckbox');
+        const formEl = document.getElementById('batchMp3Form');
+        const progBox = document.getElementById('batchMp3ProgressBox');
+        const startBtn = document.getElementById('startBatchMp3Btn');
+        const cancelBtn = document.getElementById('cancelBatchMp3Btn');
+        const modal = document.getElementById('batchMp3Modal');
+
+        const chosenPartName = partSel ? partSel.value : '';
+        const skipHighlightedRests = Boolean(chosenPartName && skipCb && skipCb.checked);
+        const pitchHz = state.batchMp3PitchHz || CONFIG.DEFAULT_PITCH_HZ;
+
+        if (state.isPlaying) {
+            pausePlayback(true);
+        }
+
+        state.isBatchExportingMp3 = true;
+        state.batchMp3Cancelled = false;
+        state.mp3ExportCancelled = false;
+        if (formEl) formEl.hidden = true;
+        if (progBox) progBox.hidden = false;
+        if (startBtn) startBtn.hidden = true;
+        if (cancelBtn) cancelBtn.textContent = 'Cancel Export';
+        updatePlayPauseButtonUI();
+
+        let exportedCount = 0;
+        let failedCount = 0;
+
+        try {
+            for (let i = 0; i < entries.length; i++) {
+                if (state.batchMp3Cancelled) throw new Error('MP3_EXPORT_CANCELLED');
+                const item = entries[i];
+                const fileIndexLabel = `File ${i + 1} of ${entries.length}`;
+                const basePct = (i / entries.length) * 100;
+                const fileSpanPct = 100 / entries.length;
+
+                updateBatchMp3ProgressUI({
+                    title: `${fileIndexLabel} — Parsing score…`,
+                    stats: `${exportedCount} downloaded${failedCount > 0 ? `, ${failedCount} skipped` : ''}`,
+                    fileName: item.fileName,
+                    percent: basePct + fileSpanPct * 0.05,
+                });
+
+                try {
+                    let scoreData;
+                    if (item.kind === 'live') {
+                        scoreData = {
+                            parts: state.parts,
+                            allScoreNotes: state.allScoreNotes,
+                            barData: state.barData,
+                            totalMusicalTicks: state.totalMusicalTicks,
+                            baseScoreBpm: state.baseScoreBpm,
+                            ticksPerWhole: state.ticksPerWhole,
+                        };
+                    } else {
+                        const content = await loadContentForBatchEntry(item);
+                        if (state.batchMp3Cancelled) throw new Error('MP3_EXPORT_CANCELLED');
+                        scoreData = await extractHeadlessScoreDataForMp3(content);
+                    }
+                    if (state.batchMp3Cancelled) throw new Error('MP3_EXPORT_CANCELLED');
+
+                    const matchedPartId = chosenPartName
+                        ? findMatchingPartIdForBatch(scoreData.parts, chosenPartName)
+                        : null;
+                    const matchedPartName = matchedPartId ? scoreData.parts[matchedPartId]?.name : null;
+                    const skipMode = (matchedPartId && skipHighlightedRests) ? 'highlighted' : 'none';
+
+                    const { mp3Blob } = await renderScoreDataToMp3Blob(scoreData, {
+                        targetPartId: matchedPartId,
+                        concertPitchHz: pitchHz,
+                        skipRestsMode: skipMode,
+                        onStage: (stage) => {
+                            const frac = stage.includes('Loading') ? 0.15 : (stage.includes('Rendering') ? 0.30 : 0.45);
+                            updateBatchMp3ProgressUI({
+                                title: `${fileIndexLabel} — ${stage}`,
+                                percent: basePct + fileSpanPct * frac,
+                            });
+                        },
+                        onEncodeProgress: (pct) => {
+                            updateBatchMp3ProgressUI({
+                                title: `${fileIndexLabel} — Encoding MP3 (${pct}%)`,
+                                percent: basePct + fileSpanPct * (0.45 + (pct / 100) * 0.55),
+                            });
+                        },
+                        isCancelled: () => Boolean(state.batchMp3Cancelled),
+                    });
+
+                    if (state.batchMp3Cancelled) throw new Error('MP3_EXPORT_CANCELLED');
+
+                    const cleanBase = sanitizeDownloadFileName(item.baseName || item.label || 'Score');
+                    const outFileName = matchedPartName
+                        ? `${cleanBase} - ${sanitizeDownloadFileName(matchedPartName, 'Part')}.mp3`
+                        : `${cleanBase}.mp3`;
+
+                    triggerBlobDownload(mp3Blob, outFileName);
+                    exportedCount++;
+
+                    updateBatchMp3ProgressUI({
+                        title: `${fileIndexLabel} — Downloaded`,
+                        stats: `${exportedCount} downloaded${failedCount > 0 ? `, ${failedCount} failed` : ''}`,
+                        fileName: outFileName,
+                        percent: ((i + 1) / entries.length) * 100,
+                    });
+
+                    // Brief pause between downloads so browsers don't throttle sequential multi-file downloads
+                    if (i < entries.length - 1) {
+                        await new Promise((r) => window.setTimeout(r, 280));
+                    }
+                } catch (fileErr) {
+                    if (state.batchMp3Cancelled || fileErr?.message === 'MP3_EXPORT_CANCELLED') {
+                        throw new Error('MP3_EXPORT_CANCELLED');
+                    }
+                    failedCount++;
+                    console.warn(`[PYP] Batch MP3 export failed for "${item.fileName}":`, fileErr);
+                }
+            }
+
+            const pitchNote = `A=${pitchHz}Hz`;
+            const partNote = chosenPartName ? `${chosenPartName}` : 'Full mix';
+            const skipNote = skipHighlightedRests ? ', rests skipped' : '';
+            toast(
+                `Exported ${exportedCount} of ${entries.length} MP3 ${exportedCount === 1 ? 'file' : 'files'} (${partNote}, ${pitchNote}${skipNote})`,
+                failedCount > 0 ? 'info' : 'success',
+                4500
+            );
+            if (modal) modal.hidden = true;
+        } catch (err) {
+            if (state.batchMp3Cancelled || err?.message === 'MP3_EXPORT_CANCELLED') {
+                toast(`Batch MP3 export cancelled (${exportedCount} downloaded)`, 'info', 3000);
+                if (modal) modal.hidden = true;
+            } else {
+                console.error('[PYP] Batch MP3 export error:', err);
+                toast(`Batch MP3 export failed: ${err.message || 'Unknown error'}`, 'error');
+            }
+        } finally {
+            state.isBatchExportingMp3 = false;
+            state.batchMp3Cancelled = false;
+            state.mp3ExportCancelled = false;
+            state.activeMp3Worker = null;
+            state.activeMp3Reject = null;
+            if (formEl) formEl.hidden = false;
+            if (progBox) progBox.hidden = true;
+            if (startBtn) startBtn.hidden = false;
+            if (cancelBtn) cancelBtn.textContent = 'Close';
+            updatePlayPauseButtonUI();
         }
     }
 
@@ -7311,7 +8108,7 @@
     // SCORE LOADING (XML, MUSICXML, MXL, DEMO)
     // ===========================================
 
-    async function loadMusicXMLContent(content, fallbackTitle = 'Loaded Score') {
+    async function loadMusicXMLContent(content, fallbackTitle = 'Loaded Score', fileBaseName = '') {
         const loadGen = (state.loadGenerationId = (state.loadGenerationId || 0) + 1);
 
         // Cancel any active background MP3 export cleanly before switching scores
@@ -7333,6 +8130,7 @@
 
         state.scoreLoaded = false;
         state.scoreTitle = fallbackTitle;
+        state.scoreFileBaseName = stripScoreExtension(fileBaseName) || fallbackTitle;
         state.rawXmlPartMeta = parseRawXmlPartMetadata(content);
         state.parts = {};
         state.activeAuditionPartId = null;
@@ -7422,6 +8220,7 @@
             extractScoreData(false);
             randomizeTempoWithin10Percent({ showToast: false });
             setScoreControlsEnabled(true);
+            syncBatchMp3ButtonState();
             loadSavedSectionsForCurrentScore();
             syncLoopInputsUI();
 
@@ -8123,21 +8922,21 @@
             return;
         }
 
-        const cleanTitle = file.name.replace(/\.(musicxml|xml|mxl|midi|mid)$/i, '');
+            const cleanTitle = stripScoreExtension(file.name);
         const reader = new FileReader();
 
         reader.onload = (e) => {
             if (isMidi) {
                 try {
                     const generatedXml = convertMidiBufferToMusicXML(e.target.result, cleanTitle);
-                    loadMusicXMLContent(generatedXml, cleanTitle);
+                    loadMusicXMLContent(generatedXml, cleanTitle, cleanTitle);
                 } catch (err) {
                     console.error('[PYP] Failed to convert MIDI file:', err);
                     toast(`Could not load MIDI file: ${err.message || 'Invalid MIDI format'}`, 'error');
                 }
                 return;
             }
-            loadMusicXMLContent(e.target.result, cleanTitle);
+            loadMusicXMLContent(e.target.result, cleanTitle, cleanTitle);
         };
         reader.onerror = () => {
             toast('Error reading file from disk.', 'error');
@@ -8188,6 +8987,14 @@
                 resolve(null);
                 return;
             }
+            let settled = false;
+            const finish = (val) => {
+                if (settled) return;
+                settled = true;
+                window.clearTimeout(timer);
+                resolve(val);
+            };
+            const timer = window.setTimeout(() => finish(null), 3000);
             try {
                 const req = window.indexedDB.open(USER_PLAYLIST_DB_NAME, 1);
                 req.onupgradeneeded = (e) => {
@@ -8196,14 +9003,15 @@
                         db.createObjectStore(USER_PLAYLIST_STORE, { keyPath: 'id' });
                     }
                 };
-                req.onsuccess = () => resolve(req.result);
+                req.onsuccess = () => finish(req.result);
                 req.onerror = () => {
                     console.warn('[PYP] Could not open IndexedDB for user playlist:', req.error);
-                    resolve(null);
+                    finish(null);
                 };
+                req.onblocked = () => finish(null);
             } catch (err) {
                 console.warn('[PYP] IndexedDB unavailable:', err);
-                resolve(null);
+                finish(null);
             }
         });
     }
@@ -8239,25 +9047,30 @@
         const db = await openUserPlaylistDB();
         if (!db) return false;
         return new Promise((resolve) => {
+            let settled = false;
+            const finish = (ok) => {
+                if (settled) return;
+                settled = true;
+                window.clearTimeout(timer);
+                try { db.close(); } catch (_) { /* ignore */ }
+                resolve(ok);
+            };
+            const timer = window.setTimeout(() => finish(false), 4000);
             try {
                 const tx = db.transaction(USER_PLAYLIST_STORE, 'readwrite');
                 const store = tx.objectStore(USER_PLAYLIST_STORE);
                 for (const entry of entries) {
                     store.put(entry);
                 }
-                tx.oncomplete = () => {
-                    db.close();
-                    resolve(true);
-                };
+                tx.oncomplete = () => finish(true);
                 tx.onerror = () => {
                     console.warn('[PYP] IndexedDB save error:', tx.error);
-                    db.close();
-                    resolve(false);
+                    finish(false);
                 };
+                tx.onabort = () => finish(false);
             } catch (err) {
                 console.warn('[PYP] Failed to save user playlist to IndexedDB:', err);
-                try { db.close(); } catch (_) { /* ignore */ }
-                resolve(false);
+                finish(false);
             }
         });
     }
@@ -8360,17 +9173,18 @@
         const format = (entry.format || entry.fileName.split('.').pop() || 'xml').toLowerCase();
         const isMxl = format === 'mxl' || entry.fileName.toLowerCase().endsWith('.mxl');
         const isMidi = format === 'mid' || format === 'midi' || /\.(mid|midi)$/i.test(entry.fileName);
+        const rawBaseName = stripScoreExtension(entry.fileName) || entry.label;
 
         try {
             if (isMidi) {
                 const generatedXml = convertMidiBufferToMusicXML(entry.buffer, entry.label);
-                await loadMusicXMLContent(generatedXml, entry.label);
+                await loadMusicXMLContent(generatedXml, entry.label, rawBaseName);
             } else if (isMxl) {
                 const binaryStr = arrayBufferToBinaryString(entry.buffer);
-                await loadMusicXMLContent(binaryStr, entry.label);
+                await loadMusicXMLContent(binaryStr, entry.label, rawBaseName);
             } else {
                 const xmlText = new TextDecoder('utf-8').decode(entry.buffer);
-                await loadMusicXMLContent(xmlText, entry.label);
+                await loadMusicXMLContent(xmlText, entry.label, rawBaseName);
             }
             if (dom.scoresFolderSelect) {
                 dom.scoresFolderSelect.value = `${USER_PLAYLIST_PREFIX}${entry.id}`;
@@ -8423,14 +9237,23 @@
         if (dom.loadFolderButton) dom.loadFolderButton.disabled = disabled;
         const welcomeFolderBtn = document.getElementById('welcomeFolderBtn');
         if (welcomeFolderBtn) welcomeFolderBtn.disabled = disabled;
+        syncBatchMp3ButtonState();
     }
 
     function yieldToUiFrame() {
         return new Promise((resolve) => {
+            let settled = false;
+            const finish = () => {
+                if (settled) return;
+                settled = true;
+                resolve();
+            };
+            const fallbackTimer = window.setTimeout(finish, 50);
             if (typeof window.requestAnimationFrame === 'function') {
-                window.requestAnimationFrame(() => resolve());
-            } else {
-                window.setTimeout(resolve, 0);
+                window.requestAnimationFrame(() => {
+                    window.clearTimeout(fallbackTimer);
+                    finish();
+                });
             }
         });
     }
@@ -8785,6 +9608,7 @@
 
         const isMxl = entry.format === 'mxl' || entry.fileName.toLowerCase().endsWith('.mxl');
         const isMidi = entry.format === 'mid' || entry.format === 'midi' || /\.(mid|midi)$/i.test(entry.fileName);
+        const rawBaseName = stripScoreExtension(entry.fileName) || entry.label;
 
         // 1. If pre-bundled base64 data is available in manifest, decode directly in memory (works on file:// & http://)
         if (entry.base64) {
@@ -8792,16 +9616,16 @@
                 if (isMidi) {
                     const bytes = Uint8Array.from(window.atob(entry.base64), (c) => c.charCodeAt(0));
                     const generatedXml = convertMidiBufferToMusicXML(bytes.buffer, entry.label);
-                    await loadMusicXMLContent(generatedXml, entry.label);
+                    await loadMusicXMLContent(generatedXml, entry.label, rawBaseName);
                     return;
                 } else if (isMxl) {
                     const binaryStr = window.atob(entry.base64);
-                    await loadMusicXMLContent(binaryStr, entry.label);
+                    await loadMusicXMLContent(binaryStr, entry.label, rawBaseName);
                     return;
                 } else {
                     const bytes = Uint8Array.from(window.atob(entry.base64), (c) => c.charCodeAt(0));
                     const xmlText = new TextDecoder('utf-8').decode(bytes);
-                    await loadMusicXMLContent(xmlText, entry.label);
+                    await loadMusicXMLContent(xmlText, entry.label, rawBaseName);
                     return;
                 }
             } catch (err) {
@@ -8819,12 +9643,12 @@
             if (isMidi) {
                 const buf = await resp.arrayBuffer();
                 const generatedXml = convertMidiBufferToMusicXML(buf, entry.label);
-                await loadMusicXMLContent(generatedXml, entry.label);
+                await loadMusicXMLContent(generatedXml, entry.label, rawBaseName);
             } else if (isMxl) {
                 const blob = await resp.blob();
                 const reader = new FileReader();
                 reader.onload = (e) => {
-                    loadMusicXMLContent(e.target.result, entry.label);
+                    loadMusicXMLContent(e.target.result, entry.label, rawBaseName);
                 };
                 reader.onerror = () => {
                     toast(`Could not read ${entry.fileName}`, 'error');
@@ -8832,7 +9656,7 @@
                 reader.readAsBinaryString(blob);
             } else {
                 const xmlText = await resp.text();
-                await loadMusicXMLContent(xmlText, entry.label);
+                await loadMusicXMLContent(xmlText, entry.label, rawBaseName);
             }
         } catch (err) {
             console.error('[PYP] Failed to fetch score from Scores folder:', err);
@@ -8867,6 +9691,7 @@
 
         // 1. Top Toolbar dropdown (User uploaded playlists first, then built-in Scores folder)
         const hasAnyListedScores = entries.length > 0 || userEntries.length > 0;
+        syncBatchMp3ButtonState();
         if (dom.scoresFolderSelect) {
             const currentVal = dom.scoresFolderSelect.value;
             dom.scoresFolderSelect.innerHTML = '';
@@ -9850,8 +10675,21 @@
 
     function triggerFolderPicker(e) {
         if (e) e.stopPropagation();
+        // Mobile browsers (Android/iOS) expose `webkitdirectory` on <input>, but their native file pickers
+        // do not offer a "Use this folder" button and block multi-select when `webkitdirectory` is set.
+        // Use a dedicated multi-file picker on mobile so users can open a folder and Select All files cleanly.
+        if (isMobileBrowserDevice()) {
+            if (dom.mobileMultiFileInput) {
+                toast('Open your folder, long-press a file, then tap "Select all" to import the whole folder.', 'info', 4800);
+                dom.mobileMultiFileInput.click();
+                return;
+            }
+        }
         if (dom.folderInput && 'webkitdirectory' in dom.folderInput) {
             dom.folderInput.click();
+        } else if (dom.mobileMultiFileInput) {
+            toast('Your browser does not support folder selection directly — select multiple score files instead.', 'info', 4000);
+            dom.mobileMultiFileInput.click();
         } else if (dom.fileInput) {
             toast('Your browser does not support folder selection directly — pick multiple score files instead.', 'info', 4000);
             dom.fileInput.click();
@@ -9907,6 +10745,7 @@
         state.osmd = null;
         state.scoreLoaded = false;
         state.scoreTitle = '';
+        state.scoreFileBaseName = '';
         state.rawXmlPartMeta = {};
         state.parts = {};
         state.notes = [];
@@ -9953,6 +10792,7 @@
 
         updateScoreTitleUI();
         setScoreControlsEnabled(false);
+        syncBatchMp3ButtonState();
         syncLoopInputsUI();
         updateTempoReadoutUI();
         setupTimelineUI();
@@ -10013,6 +10853,55 @@
                     importUserScoreFiles(files);
                 }
                 dom.folderInput.value = '';
+            });
+        }
+
+        if (dom.mobileMultiFileInput) {
+            dom.mobileMultiFileInput.addEventListener('change', (e) => {
+                const files = e.target.files ? Array.from(e.target.files) : [];
+                if (files.length > 0) {
+                    importUserScoreFiles(files);
+                }
+                dom.mobileMultiFileInput.value = '';
+            });
+        }
+
+        if (dom.batchMp3ExportBtn) {
+            dom.batchMp3ExportBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                openBatchMp3Modal();
+            });
+        }
+
+        const closeBatchMp3Btn = document.getElementById('closeBatchMp3ModalBtn');
+        const cancelBatchMp3Btn = document.getElementById('cancelBatchMp3Btn');
+        const startBatchMp3Btn = document.getElementById('startBatchMp3Btn');
+        const batchMp3PartSelect = document.getElementById('batchMp3PartSelect');
+        const batchMp3Pitch440Btn = document.getElementById('batchMp3Pitch440Btn');
+        const batchMp3Pitch415Btn = document.getElementById('batchMp3Pitch415Btn');
+        const batchMp3ModalEl = document.getElementById('batchMp3Modal');
+
+        if (closeBatchMp3Btn) closeBatchMp3Btn.addEventListener('click', closeBatchMp3Modal);
+        if (cancelBatchMp3Btn) cancelBatchMp3Btn.addEventListener('click', closeBatchMp3Modal);
+        if (startBatchMp3Btn) startBatchMp3Btn.addEventListener('click', runBatchMp3Export);
+        if (batchMp3PartSelect) batchMp3PartSelect.addEventListener('change', syncBatchMp3ModalControls);
+        if (batchMp3Pitch440Btn) {
+            batchMp3Pitch440Btn.addEventListener('click', () => {
+                state.batchMp3PitchHz = CONFIG.DEFAULT_PITCH_HZ;
+                syncBatchMp3ModalControls();
+            });
+        }
+        if (batchMp3Pitch415Btn) {
+            batchMp3Pitch415Btn.addEventListener('click', () => {
+                state.batchMp3PitchHz = CONFIG.BAROQUE_PITCH_HZ;
+                syncBatchMp3ModalControls();
+            });
+        }
+        if (batchMp3ModalEl) {
+            batchMp3ModalEl.addEventListener('click', (e) => {
+                if (e.target === batchMp3ModalEl && !state.isBatchExportingMp3) {
+                    closeBatchMp3Modal();
+                }
             });
         }
 
@@ -11121,8 +12010,12 @@
                     e.preventDefault();
                     toggleAppFullscreen();
                     break;
-                case 'Escape':
-                    if (state.loopPickMode) {
+                case 'Escape': {
+                    const batchModal = document.getElementById('batchMp3Modal');
+                    if (batchModal && !batchModal.hidden && !state.isBatchExportingMp3) {
+                        e.preventDefault();
+                        closeBatchMp3Modal();
+                    } else if (state.loopPickMode) {
                         e.preventDefault();
                         cancelLoopPickMode();
                     } else if (state.loopEnabled) {
@@ -11133,6 +12026,7 @@
                         toggleViewportFullscreen(false);
                     }
                     break;
+                }
                 default:
                     break;
             }

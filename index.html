@@ -41,6 +41,16 @@
                 <span class="btn-label">Folder</span>
             </button>
             <input type="file" id="folderInput" webkitdirectory directory multiple hidden>
+            <input type="file" id="mobileMultiFileInput" accept=".xml,.musicxml,.mxl,.mid,.midi" multiple hidden>
+
+            <button class="tool-btn tool-btn-batch-mp3" id="batchMp3ExportBtn" title="Generate and download MP3 files for all currently loaded scores" disabled>
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                    <polyline points="7 10 12 15 17 10"></polyline>
+                    <line x1="12" y1="15" x2="12" y2="3"></line>
+                </svg>
+                <span class="btn-label">All MP3s</span>
+            </button>
 
             <select id="scoresFolderSelect" class="compact-select scores-folder-select" title="Load a score from the Scores folder" aria-label="Load score from Scores folder">
                 <option value="">Scores Folder…</option>
@@ -571,6 +581,67 @@
             </div>
             <div class="confirm-modal-actions import-progress-actions">
                 <button type="button" class="tool-btn" id="cancelFolderImportBtn">Cancel</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Batch Export All Loaded Scores to MP3 Modal -->
+    <div class="modal-backdrop" id="batchMp3Modal" hidden role="dialog" aria-modal="true" aria-labelledby="batchMp3ModalTitle">
+        <div class="modal-card batch-mp3-modal-card">
+            <div class="modal-header">
+                <h3 id="batchMp3ModalTitle">Export All Loaded Scores to MP3</h3>
+                <button class="icon-btn icon-btn-sm" id="closeBatchMp3ModalBtn" aria-label="Close">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+                        <line x1="18" y1="6" x2="6" y2="18"></line>
+                        <line x1="6" y1="6" x2="18" y2="18"></line>
+                    </svg>
+                </button>
+            </div>
+
+            <p class="confirm-modal-desc" id="batchMp3FileCountDesc">Preparing loaded scores…</p>
+
+            <div class="batch-mp3-form" id="batchMp3Form">
+                <div class="batch-mp3-field">
+                    <label for="batchMp3PartSelect">Highlighted part (for all files)</label>
+                    <select id="batchMp3PartSelect" class="compact-select batch-mp3-select">
+                        <option value="">None — Balanced full mix (no highlight)</option>
+                    </select>
+                </div>
+
+                <div class="batch-mp3-field">
+                    <label>Concert pitch</label>
+                    <div class="segmented-control batch-mp3-pitch-control" role="group" aria-label="Batch MP3 concert pitch">
+                        <button type="button" class="seg-btn active" id="batchMp3Pitch440Btn" data-pitch="440">A = 440 Hz</button>
+                        <button type="button" class="seg-btn" id="batchMp3Pitch415Btn" data-pitch="415">A = 415 Hz</button>
+                    </div>
+                </div>
+
+                <label class="batch-mp3-checkbox-row" id="batchMp3SkipRestsRow">
+                    <input type="checkbox" id="batchMp3SkipRestsCheckbox" disabled>
+                    <span>Skip empty bars (rests) for the highlighted part <small>(keeps 1-bar count-in)</small></span>
+                </label>
+            </div>
+
+            <div class="batch-mp3-progress-box" id="batchMp3ProgressBox" hidden>
+                <div class="import-progress-header">
+                    <div class="import-progress-title-wrap">
+                        <span class="import-progress-spinner" aria-hidden="true"></span>
+                        <span class="batch-mp3-progress-title" id="batchMp3ProgressTitle">Exporting…</span>
+                    </div>
+                    <span class="import-progress-percent" id="batchMp3ProgressPercent">0%</span>
+                </div>
+                <div class="import-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="batchMp3ProgressTrack">
+                    <div class="import-progress-fill" id="batchMp3ProgressFill"></div>
+                </div>
+                <div class="import-progress-meta">
+                    <span class="import-progress-stats" id="batchMp3ProgressStats">Preparing…</span>
+                    <span class="import-progress-file" id="batchMp3ProgressFile"></span>
+                </div>
+            </div>
+
+            <div class="confirm-modal-actions">
+                <button type="button" class="tool-btn" id="cancelBatchMp3Btn">Close</button>
+                <button type="button" class="tool-btn tool-btn-primary" id="startBatchMp3Btn">Generate &amp; Download MP3s</button>
             </div>
         </div>
     </div>

@@ -1509,6 +1509,100 @@ body.viewport-fullscreen .viewport-floating-hud {
     transform: translateX(1.5px);
 }
 
+.tool-btn-batch-mp3 {
+    border-color: rgba(202, 138, 4, 0.42);
+    background: #FEFCE8;
+    color: #854D0E;
+}
+
+.tool-btn-batch-mp3:hover:not(:disabled) {
+    background: #FEF9C3;
+    border-color: #CA8A04;
+    color: #713F12;
+}
+
+.batch-mp3-modal-card {
+    max-width: 460px;
+}
+
+.batch-mp3-form {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    margin-bottom: 18px;
+}
+
+.batch-mp3-field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.batch-mp3-field label {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--text-primary);
+}
+
+.batch-mp3-select {
+    width: 100%;
+    height: 36px;
+    font-size: 13px;
+}
+
+.batch-mp3-pitch-control {
+    align-self: flex-start;
+}
+
+.batch-mp3-checkbox-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
+    padding: 9px 11px;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border);
+    background: var(--surface-subtle);
+    font-size: 12.5px;
+    line-height: 1.4;
+    color: var(--text-primary);
+    cursor: pointer;
+    user-select: none;
+}
+
+.batch-mp3-checkbox-row input[type="checkbox"] {
+    margin-top: 2px;
+    accent-color: var(--accent);
+    width: 15px;
+    height: 15px;
+    flex-shrink: 0;
+}
+
+.batch-mp3-checkbox-row small {
+    color: var(--text-secondary);
+}
+
+.batch-mp3-checkbox-row.is-disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+
+.batch-mp3-progress-box {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px;
+    margin-bottom: 16px;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border);
+    background: var(--surface-subtle);
+}
+
+.batch-mp3-progress-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-primary);
+}
+
 /* Loading message inside score box */
 .score-loading-state {
     display: flex;
@@ -2901,7 +2995,8 @@ kbd {
     }
 
     #loadScoreButton,
-    #loadFolderButton {
+    #loadFolderButton,
+    #batchMp3ExportBtn {
         width: 24px;
         height: 24px;
         padding: 0;
@@ -2909,12 +3004,14 @@ kbd {
     }
 
     #loadScoreButton .btn-label,
-    #loadFolderButton .btn-label {
+    #loadFolderButton .btn-label,
+    #batchMp3ExportBtn .btn-label {
         display: none;
     }
 
     #loadScoreButton svg,
-    #loadFolderButton svg {
+    #loadFolderButton svg,
+    #batchMp3ExportBtn svg {
         width: 13px;
         height: 13px;
     }
