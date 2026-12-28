@@ -374,7 +374,7 @@
             partInfo.xmlMeta?.partName || '',
             partInfo.xmlMeta?.instrumentName || '',
             partInfo.subInstrumentName || '',
-        ].join(' ').toLowerCase().trim();
+        ].join(' ').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 
         const abbrev = (partInfo.xmlMeta?.partAbbrev || partInfo.name || '').toLowerCase().trim();
         const soundId = (partInfo.xmlMeta?.instrumentSound || '').toLowerCase().trim();
@@ -400,7 +400,7 @@
             return { patchId: 'piano', isVocal: true, roleTag: 'Vocal' };
         }
 
-        const hasExplicitVocalWord = /\b(soprano|sopraan|sopran|mezzo[-\s]*soprano|mezzo|contralto|countertenor|contratenor|tenor|tenore|baritone|bariton|baritono|baryton|voice|voices|vocal|voce|voci|stimme|singstimme|zang|canto|cantus|altus|bassus|quintus|sextus|choir|chorus|koor|chor|coro|chœur|choeur|soli|soloist|singer|satb|ssa|ssaa|ttbb|sab)\b/.test(rawText);
+        const hasExplicitVocalWord = /\b(soprano|sopraan|sopran|mezzo[-\s]*soprano|mezzo|contralto|countertenor|contratenor|tenor|tenore|baritone|bariton|baritono|baryton|basse|dessus|discantus|diskant|treble|voice|voices|vocal|voce|voci|stimme|singstimme|zang|canto|cantus|altus|bassus|quintus|sextus|choir|chorus|koor|chor|coro|choeur|soli|soloist|singer|satb|ssa|ssaa|ttbb|sab)\b/.test(rawText);
         if (hasExplicitVocalWord && !hasInstrumentalNoun) {
             return { patchId: 'piano', isVocal: true, roleTag: 'Vocal' };
         }
@@ -455,7 +455,7 @@
             partInfo.xmlMeta?.partName || '',
             partInfo.xmlMeta?.instrumentName || '',
             partInfo.subInstrumentName || '',
-        ].join(' ').toLowerCase().trim();
+        ].join(' ').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 
         const abbrev = (partInfo.xmlMeta?.partAbbrev || partInfo.name || '').toLowerCase().trim();
         const soundId = (partInfo.xmlMeta?.instrumentSound || '').toLowerCase().trim();
@@ -7203,59 +7203,161 @@
         }
     }
 
+    const VOCAL_FAMILY_ORDER = [
+        'Soprano',
+        'Mezzo-Soprano',
+        'Alto',
+        'Tenor',
+        'Baritone',
+        'Bass',
+    ];
+
+    function canonicalizeVocalPartName(rawName) {
+        const cleanRaw = String(rawName || '').trim();
+        if (!cleanRaw) {
+            return { key: '', family: '', num: '', isSolo: false, label: '' };
+        }
+
+        // Normalize accents/diacritics and punctuation for language-agnostic matching
+        let s = cleanRaw
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .replace(/[()[\]{}_]/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim();
+
+        let isSolo = false;
+        if (/\bsol[oi](?:st)?\b/i.test(s)) {
+            isSolo = true;
+            s = s.replace(/\bsol[oi](?:st)?\b/gi, ' ').replace(/\s+/g, ' ').trim();
+        }
+
+        // Extract trailing or attached voice division number (Roman I-IV or Arabic 1-4)
+        let num = '';
+        const romanMap = { i: '1', ii: '2', iii: '3', iv: '4' };
+        const trailingRoman = s.match(/(?:^|[\s.-])(iv|iii|ii|i)\.?$/i);
+        const trailingArabic = s.match(/(?:[\s.-]*|\b)([1-4])$/);
+        if (trailingRoman) {
+            num = romanMap[trailingRoman[1].toLowerCase()] || '';
+            s = s.slice(0, trailingRoman.index).trim();
+        } else if (trailingArabic && s.length > 1) {
+            num = trailingArabic[1];
+            s = s.slice(0, s.length - trailingArabic[0].length).trim();
+        }
+
+        // Strip generic choir/voice wrapper words when a specific voice name is present
+        const stripped = s
+            .replace(/\b(choir|chorus|koor|chor|coro|choeur|vocal|voices?|voce|voci|singstimme|stimme|zang)\b/gi, ' ')
+            .replace(/[-.]+/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim();
+        const probe = stripped || s.replace(/[-.]+/g, ' ').replace(/\s+/g, ' ').trim();
+
+        let family = '';
+        if (/\b(mezzo\s*sopran[oa]?|mezzosopraan|mezzo)\b/i.test(probe) || /^ms$/i.test(probe)) {
+            family = 'Mezzo-Soprano';
+        } else if (/\b(sopran[oa]?|sopraan|sopr|sop|cantus|canto|discantus|diskant|treble|dessus)\b/i.test(probe) || /^s$/i.test(probe)) {
+            family = 'Soprano';
+        } else if (/\b(contralto|counter\s*tenor|contratenor|altus|alto|alte|alt)\b/i.test(probe) || /^a$/i.test(probe)) {
+            family = 'Alto';
+        } else if (/\b(tenore|tenor|ten)\b/i.test(probe) || /^t$/i.test(probe)) {
+            family = 'Tenor';
+        } else if (/\b(baritono|baritone|bariton|baryton|bar)\b/i.test(probe)) {
+            family = 'Baritone';
+        } else if (/\b(bassus|basso|basse|bass|bas)\b/i.test(probe) || /^b$/i.test(probe)) {
+            family = 'Bass';
+        } else {
+            // Preserve other vocal part names (e.g., Quintus, Choir) cleanly
+            family = (probe || cleanRaw).replace(/\b\w/g, (ch) => ch.toUpperCase());
+        }
+
+        const label = `${family}${num ? ` ${num}` : ''}${isSolo ? ' Solo' : ''}`.trim();
+        return {
+            key: label.toLowerCase(),
+            family,
+            num,
+            isSolo,
+            label,
+        };
+    }
+
     function findMatchingPartIdForBatch(partsMap, chosenPartName) {
         if (!chosenPartName || !partsMap) return null;
-        const partList = Object.values(partsMap);
+        // Only match vocal parts — never highlight instrumental/continuo parts in batch export
+        const partList = Object.values(partsMap).filter((p) => p && p.isVocal !== false);
         if (!partList.length) return null;
-        const target = chosenPartName.trim().toLowerCase();
 
-        // 1. Exact case-insensitive match
-        const exact = partList.find((p) => (p.name || '').trim().toLowerCase() === target);
-        if (exact) return exact.id;
+        const chosen = canonicalizeVocalPartName(chosenPartName);
+        if (!chosen.key) return null;
 
-        // 2. Prefix / base voice match (e.g. "Soprano" matches "Soprano 1" or "Soprano I")
-        const prefix = partList.find((p) => {
-            const n = (p.name || '').trim().toLowerCase();
-            return n.startsWith(`${target} `) || n.startsWith(`${target}-`) || n.startsWith(`${target}.`);
-        });
-        if (prefix) return prefix.id;
+        const withCanon = partList.map((p) => ({
+            part: p,
+            canon: canonicalizeVocalPartName(p.name),
+        }));
 
-        // 3. Reverse base match (e.g. "Soprano 1" -> "Soprano" if score has single Soprano)
-        const targetBase = target.replace(/\s+[1234i]+$/i, '').trim();
-        if (targetBase && targetBase !== target) {
-            const baseMatch = partList.find((p) => (p.name || '').trim().toLowerCase() === targetBase);
-            if (baseMatch) return baseMatch.id;
+        // 1. Exact canonical match (e.g. "Tenor" matches "Tenor" and "Tenore"; "Bass" matches "Bass" and "Basso"; "Tenor 2" matches "Tenore II")
+        const exact = withCanon.find(({ canon }) => canon.key === chosen.key);
+        if (exact) return exact.part.id;
+
+        // 2. Unnumbered voice chosen (e.g. "Tenor") -> match first numbered division ("Tenor 1" / "Tenore I")
+        if (!chosen.num) {
+            const sameFamilyDivided = withCanon
+                .filter(({ canon }) => canon.family === chosen.family && canon.isSolo === chosen.isSolo)
+                .sort((a, b) => (parseInt(a.canon.num || '99', 10) - parseInt(b.canon.num || '99', 10)));
+            if (sameFamilyDivided.length > 0) return sameFamilyDivided[0].part.id;
         }
+
+        // 3. Numbered voice chosen (e.g. "Tenor 1" or "Tenor 2") -> fall back to undivided voice ("Tenor" / "Tenore")
+        if (chosen.num) {
+            const undivided = withCanon.find(({ canon }) => canon.family === chosen.family && !canon.num && canon.isSolo === chosen.isSolo);
+            if (undivided) return undivided.part.id;
+        }
+
+        // 4. Last-resort same vocal family match (e.g. Solo vs Choir variant)
+        const sameFamily = withCanon.find(({ canon }) => canon.family === chosen.family);
+        if (sameFamily) return sameFamily.part.id;
+
         return null;
     }
 
     async function discoverPartNamesAcrossBatchEntries(entries) {
-        const namesInOrder = [];
-        const seenLower = new Set();
-        const addName = (raw) => {
+        const bucketsByKey = new Map();
+        const addVocalName = (raw) => {
             const clean = String(raw || '').trim();
             if (!clean) return;
-            const key = clean.toLowerCase();
-            if (!seenLower.has(key)) {
-                seenLower.add(key);
-                namesInOrder.push(clean);
+            const canon = canonicalizeVocalPartName(clean);
+            if (!canon.key) return;
+            let bucket = bucketsByKey.get(canon.key);
+            if (!bucket) {
+                bucket = {
+                    value: canon.label,
+                    canon,
+                    variants: [],
+                    variantKeys: new Set(),
+                };
+                bucketsByKey.set(canon.key, bucket);
+            }
+            const vKey = clean.toLowerCase();
+            if (!bucket.variantKeys.has(vKey)) {
+                bucket.variantKeys.add(vKey);
+                bucket.variants.push(clean);
             }
         };
 
-        // Include currently loaded score's parts first (instant, preserves exact numbering)
+        // Include currently loaded score's vocal parts first
         if (state.scoreLoaded) {
             for (const p of Object.values(state.parts)) {
-                addName(p.name);
+                if (p && p.isVocal) addVocalName(p.name);
             }
         }
 
-        // Fast-scan XML headers of up to 40 loaded entries (text XML is instant; MXL uses lightweight OSMD load if needed)
+        // Fast-scan XML headers of up to 40 loaded entries, keeping ONLY vocal parts
         const limit = Math.min(entries.length, 40);
         for (let i = 0; i < limit; i++) {
             const item = entries[i];
             if (item.kind === 'live') continue;
-            if (Array.isArray(item.entry?._cachedPartNames)) {
-                item.entry._cachedPartNames.forEach(addName);
+            if (Array.isArray(item.entry?._cachedVocalPartNames)) {
+                item.entry._cachedVocalPartNames.forEach(addVocalName);
                 continue;
             }
             try {
@@ -7263,11 +7365,21 @@
                 const found = [];
                 if (typeof content === 'string' && content.trim().startsWith('<')) {
                     const meta = parseRawXmlPartMetadata(content);
-                    const rawNames = Object.values(meta).map((m) => m.partName).filter(Boolean);
+                    const metaEntries = Object.entries(meta);
+                    const rawPartInfos = metaEntries.map(([id, m]) => ({
+                        id,
+                        name: m.partName || m.instrumentName || id,
+                        xmlMeta: m,
+                    }));
+                    const vocalInfos = rawPartInfos.filter((pInfo) => detectPartInstrument(pInfo, rawPartInfos).isVocal);
                     const counts = new Map();
-                    rawNames.forEach((n) => counts.set(n.toLowerCase(), (counts.get(n.toLowerCase()) || 0) + 1));
+                    vocalInfos.forEach((pInfo) => {
+                        const k = pInfo.name.toLowerCase();
+                        counts.set(k, (counts.get(k) || 0) + 1);
+                    });
                     const idxMap = new Map();
-                    for (const n of rawNames) {
+                    for (const pInfo of vocalInfos) {
+                        const n = pInfo.name;
                         const k = n.toLowerCase();
                         if ((counts.get(k) || 0) > 1) {
                             const num = (idxMap.get(k) || 0) + 1;
@@ -7279,13 +7391,41 @@
                     }
                 } else if (content) {
                     const parsed = await extractHeadlessScoreDataForMp3(content);
-                    Object.values(parsed.parts).forEach((p) => found.push(p.name));
+                    Object.values(parsed.parts).forEach((p) => {
+                        if (p && p.isVocal) found.push(p.name);
+                    });
                 }
-                if (item.entry) item.entry._cachedPartNames = found;
-                found.forEach(addName);
+                if (item.entry) item.entry._cachedVocalPartNames = found;
+                found.forEach(addVocalName);
             } catch (_) { /* skip unreadable file during preview scan */ }
         }
-        return namesInOrder;
+
+        // Sort in standard SATB vocal order, then part number, then choir before solo
+        const sortedBuckets = Array.from(bucketsByKey.values()).sort((a, b) => {
+            const fa = VOCAL_FAMILY_ORDER.indexOf(a.canon.family);
+            const fb = VOCAL_FAMILY_ORDER.indexOf(b.canon.family);
+            const rankA = fa === -1 ? 999 : fa;
+            const rankB = fb === -1 ? 999 : fb;
+            if (rankA !== rankB) return rankA - rankB;
+            if (rankA === 999) {
+                const cmp = a.canon.family.localeCompare(b.canon.family);
+                if (cmp !== 0) return cmp;
+            }
+            const na = a.canon.num ? parseInt(a.canon.num, 10) : 0;
+            const nb = b.canon.num ? parseInt(b.canon.num, 10) : 0;
+            if (na !== nb) return na - nb;
+            return (a.canon.isSolo ? 1 : 0) - (b.canon.isSolo ? 1 : 0);
+        });
+
+        return sortedBuckets.map((b) => {
+            let label = b.value;
+            if (b.variants.length > 1) {
+                const shown = b.variants.slice(0, 3).join(', ');
+                const suffix = b.variants.length > 3 ? ', …' : '';
+                label = `${b.value} (${shown}${suffix})`;
+            }
+            return { value: b.value, label, key: b.canon.key };
+        });
     }
 
     function syncBatchMp3ModalControls() {
@@ -7345,19 +7485,21 @@
         syncBatchMp3ModalControls();
         if (modal) modal.hidden = false;
 
-        // Discover parts across all loaded files and pre-select currently highlighted part if any
-        const discoveredNames = await discoverPartNamesAcrossBatchEntries(entries);
+        // Discover vocal parts across all loaded files (bucketed across spelling variants) and pre-select currently highlighted vocal part if any
+        const discoveredBuckets = await discoverPartNamesAcrossBatchEntries(entries);
         if (partSel) {
             partSel.innerHTML = '<option value="">None — Balanced full mix (no highlight)</option>';
-            for (const name of discoveredNames) {
+            for (const bucket of discoveredBuckets) {
                 const opt = document.createElement('option');
-                opt.value = name;
-                opt.textContent = name;
+                opt.value = bucket.value;
+                opt.textContent = bucket.label;
                 partSel.appendChild(opt);
             }
-            const activeHl = Object.values(state.parts).find((p) => p.highlighted && !p.hidden);
-            if (activeHl && discoveredNames.some((n) => n.toLowerCase() === activeHl.name.toLowerCase())) {
-                partSel.value = discoveredNames.find((n) => n.toLowerCase() === activeHl.name.toLowerCase());
+            const activeHl = Object.values(state.parts).find((p) => p.highlighted && !p.hidden && p.isVocal);
+            if (activeHl) {
+                const hlKey = canonicalizeVocalPartName(activeHl.name).key;
+                const matchedBucket = discoveredBuckets.find((b) => b.key === hlKey);
+                if (matchedBucket) partSel.value = matchedBucket.value;
             }
             partSel.disabled = false;
         }
