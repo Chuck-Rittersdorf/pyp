@@ -280,6 +280,7 @@
         rafId: null,
         lastFrameTime: 0,
         pageScrollTargetY: null,
+        lastContinuousSystemY: null,
         isSliderDragging: false,
         wasPlayingBeforeDrag: false,
 
@@ -3187,6 +3188,9 @@
         });
         if (state.osmd.EngravingRules) {
             state.osmd.EngravingRules.RenderMeasureNumbers = false;
+            // Allow long scores (e.g. full Masses / Oratorios >300 measures) to render on a single
+            // unbroken horizontal strip in Continuous View instead of wrapping/clipping at 32,767 px.
+            state.osmd.EngravingRules.SheetMaximumWidth = state.continuousScrollMode ? 500000 : 32767;
         }
         state.osmd.zoom = getEffectiveOsmdZoom();
         state.osmd.render();
@@ -3776,22 +3780,42 @@
             }
 
             // Sub-pixel GPU transform compensation eliminates 1px integer scrollLeft stepping
+            // on normal-length scores; skip on ultra-wide SVGs (>12,000 px) so browsers never
+            // promote the full SVG into an oversized GPU texture that clips past max texture width.
             const inner = box.querySelector('.osmd-score-inner');
             if (inner) {
-                if (state.isPlaying) {
+                if (state.isPlaying && inner.scrollWidth <= 12000) {
                     const residual = state.cameraScrollX - box.scrollLeft;
                     inner.style.transform = `translate3d(${-residual.toFixed(3)}px, 0, 0)`;
-                } else {
+                } else if (inner.style.transform) {
                     inner.style.transform = '';
                 }
             }
 
-            // Vertical scroll: ONLY auto-center vertically when a part has Center ('C') selected!
-            // When no part is centered ('C'), leave box.scrollTop completely untouched so mobile & desktop
-            // users can scroll vertically without ever rubberbanding back to the top.
+            // Vertical scroll in Continuous View:
+            // - When a part has Center ('C') selected, center that part's staff.
+            // - Otherwise leave box.scrollTop untouched on single-row scores so users can scroll vertically
+            //   without rubberbanding, EXCEPT if a very long score wrapped onto multiple vertical systems
+            //   and the cursor moved to a different system (or jumped off-screen).
             if (state.centeredStaffBands && state.centeredStaffBands.length > 0) {
                 updateVerticalCenteringForHighlight(snap, dt);
+            } else {
+                const track = box.querySelector('.osmd-score-track');
+                const padTop = track ? (parseFloat(track.style.paddingTop) || 0) : 0;
+                const sysTop = padTop + curr.y;
+                const sysBottom = sysTop + curr.height;
+                const viewportH = box.clientHeight;
+                const systemChanged = state.lastContinuousSystemY !== null && Math.abs(curr.y - state.lastContinuousSystemY) > 20;
+                const isOutsideViewport = sysBottom < box.scrollTop + 12 || sysTop > (box.scrollTop + viewportH - 12);
+                if (systemChanged || (snap && isOutsideViewport)) {
+                    const maxScrollY = Math.max(0, box.scrollHeight - viewportH);
+                    const desiredY = curr.height <= viewportH
+                        ? Math.max(0, Math.min(maxScrollY, Math.round((sysTop + curr.height * 0.5) - viewportH * 0.5)))
+                        : Math.max(0, Math.min(maxScrollY, Math.round(sysTop - 16)));
+                    box.scrollTop = desiredY;
+                }
             }
+            state.lastContinuousSystemY = curr.y;
         } else {
             // Page View: if a part has Center ('C') selected, keep the active system's centered staff vertically centered
             if (state.centeredStaffBands && state.centeredStaffBands.length > 0) {
@@ -8525,6 +8549,7 @@
         state.repeatPlayCount = 2;
         state.highlightedStaffBands = [];
         state.centeredStaffBands = [];
+        state.lastContinuousSystemY = null;
         state.loopEnabled = false;
         state.melismaTrainerEnabled = false;
         cancelLoopPickMode();
@@ -8575,6 +8600,7 @@
             }
             if (osmd.EngravingRules) {
                 osmd.EngravingRules.RenderMeasureNumbers = false;
+                osmd.EngravingRules.SheetMaximumWidth = state.continuousScrollMode ? 500000 : 32767;
             }
             const realReps = getRealRepetitions(osmd);
             state.scoreHasRepeats = realReps.length > 0;

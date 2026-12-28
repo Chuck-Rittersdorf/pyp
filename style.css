@@ -1326,7 +1326,9 @@ body.viewport-fullscreen .viewport-floating-hud {
     display: inline-block;
     min-width: 100%;
     vertical-align: top;
-    will-change: transform;
+    /* Do NOT set will-change: transform here: promoting an ultra-wide SVG (>16k-32k px)
+       onto a single GPU composited layer causes browsers to clip/blank everything past
+       the GPU max texture width in long Continuous View scores. */
 }
 
 .osmd-score-track.page-mode .osmd-score-inner {
