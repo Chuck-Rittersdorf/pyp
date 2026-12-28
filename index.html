@@ -234,6 +234,17 @@
         </div>
     </header>
 
+    <!-- Score Bookmarks Bar (auto-shown when the loaded MusicXML contains bookmarks or rehearsal section marks) -->
+    <nav class="score-bookmarks-bar" id="scoreBookmarksBar" hidden aria-label="Score bookmarks">
+        <span class="score-bookmarks-label" id="scoreBookmarksLabel" title="Click a bookmark to jump straight to that section">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path>
+            </svg>
+            <span id="scoreBookmarksLabelText">Bookmarks</span>
+        </span>
+        <div class="score-bookmarks-list" id="scoreBookmarksList" role="list"></div>
+    </nav>
+
         <!-- Main Score Viewport -->
     <main class="score-workspace" id="scoreWorkspace">
         <div class="score-display-box" id="scoreDisplayArea" tabindex="0" aria-label="Sheet music display">

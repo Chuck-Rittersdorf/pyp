@@ -158,6 +158,9 @@
         savedSectionsList: document.getElementById('savedSectionsList'),
         shareSavedSectionsBtn: document.getElementById('shareSavedSectionsBtn'),
         clearAllSectionsBtn: document.getElementById('clearAllSectionsBtn'),
+        scoreBookmarksBar: document.getElementById('scoreBookmarksBar'),
+        scoreBookmarksLabelText: document.getElementById('scoreBookmarksLabelText'),
+        scoreBookmarksList: document.getElementById('scoreBookmarksList'),
         loopPickBanner: document.getElementById('loopPickBanner'),
         loopPickBannerText: document.getElementById('loopPickBannerText'),
         loopPickCancelBtn: document.getElementById('loopPickCancelBtn'),
@@ -295,6 +298,8 @@
         melismaTrainerEnabled: false,
         melismaMainTempoPercent: CONFIG.DEFAULT_TEMPO_PERCENT,
         savedSections: [], // Array of { id, startBar, endBar, startTicks, endTicks, isNotePrecise, label } for current score
+        scoreBookmarks: [], // Array of { name, measureIndex, measureNumber, kind } parsed from MusicXML <bookmark> or <rehearsal>
+        activeBookmarkIndex: -1,
         metronomeEnabled: false,
 
         // Audio Engine & Multi-Instrument Sample Cache
@@ -332,6 +337,232 @@
     /**
      * Parses <score-part> metadata from uncompressed MusicXML string if available.
      */
+    /**
+     * Extracts structural navigation bookmarks from a MusicXML document.
+     * Supports:
+     *  1. Standard MusicXML <bookmark name="..." id="..."/> elements (inside <measure>, before <measure>, or at score level).
+     *  2. Fallback to <direction><direction-type><rehearsal>...</rehearsal></direction-type></direction> section marks when no <bookmark> tags are present.
+     * Also transparently unzips compressed .mxl content when MXLHelper is available.
+     */
+    async function extractScoreBookmarksFromContent(content) {
+        let xmlText = '';
+        if (typeof content === 'string') {
+            if (content.trim().startsWith('<')) {
+                xmlText = content;
+            } else if (content.startsWith('PK') && window.opensheetmusicdisplay?.MXLHelper?.MXLtoXMLstring) {
+                try {
+                    xmlText = await window.opensheetmusicdisplay.MXLHelper.MXLtoXMLstring(content);
+                } catch (_) {
+                    return [];
+                }
+            }
+        }
+        if (!xmlText || !xmlText.trim().startsWith('<')) return [];
+
+        try {
+            const parser = new DOMParser();
+            const doc = parser.parseFromString(xmlText, 'application/xml');
+            if (doc.querySelector('parsererror')) return [];
+
+            const bookmarkResults = [];
+            const rehearsalResults = [];
+            const seenBookmarkKeys = new Set();
+            const seenRehearsalKeys = new Set();
+
+            const addEntry = (list, seenSet, rawName, measureIndex, measureNumber, kind) => {
+                const name = String(rawName || '').replace(/\s+/g, ' ').trim();
+                if (!name || measureIndex < 0) return;
+                const dedupKey = `${measureIndex}|${name.toLowerCase()}`;
+                if (seenSet.has(dedupKey)) return;
+                seenSet.add(dedupKey);
+                list.push({
+                    name,
+                    measureIndex,
+                    measureNumber: measureNumber || String(measureIndex + 1),
+                    kind,
+                });
+            };
+
+            const getBookmarkLabel = (el) => {
+                const byName = el.getAttribute('name')?.trim();
+                if (byName) return byName;
+                const byText = el.textContent?.trim();
+                if (byText) return byText;
+                const byId = el.getAttribute('id')?.trim();
+                return byId || '';
+            };
+
+            const parts = Array.from(doc.querySelectorAll('score-partwise > part'));
+            if (parts.length > 0) {
+                for (const part of parts) {
+                    const measures = [];
+                    const pendingBeforeMeasure = [];
+                    for (const child of Array.from(part.children)) {
+                        const tag = (child.localName || child.tagName || '').toLowerCase();
+                        if (tag === 'bookmark') {
+                            pendingBeforeMeasure.push(child);
+                        } else if (tag === 'measure') {
+                            const mIdx = measures.length;
+                            const mNum = child.getAttribute('number')?.trim() || String(mIdx + 1);
+                            measures.push(child);
+
+                            // Any <bookmark> directly preceding this <measure> belongs to it
+                            while (pendingBeforeMeasure.length > 0) {
+                                const bm = pendingBeforeMeasure.shift();
+                                addEntry(bookmarkResults, seenBookmarkKeys, getBookmarkLabel(bm), mIdx, mNum, 'bookmark');
+                            }
+
+                            // <bookmark> elements inside this <measure>
+                            const innerBookmarks = child.querySelectorAll('bookmark');
+                            innerBookmarks.forEach((bm) => {
+                                addEntry(bookmarkResults, seenBookmarkKeys, getBookmarkLabel(bm), mIdx, mNum, 'bookmark');
+                            });
+
+                            // <rehearsal> marks inside this <measure> (fallback if score has no <bookmark> tags)
+                            const rehearsals = child.querySelectorAll('direction > direction-type > rehearsal');
+                            rehearsals.forEach((reh) => {
+                                addEntry(rehearsalResults, seenRehearsalKeys, reh.textContent, mIdx, mNum, 'rehearsal');
+                            });
+                        }
+                    }
+                    // If any trailing <bookmark> appeared after the last measure, attach to last measure
+                    if (pendingBeforeMeasure.length > 0 && measures.length > 0) {
+                        const lastIdx = measures.length - 1;
+                        const lastNum = measures[lastIdx].getAttribute('number')?.trim() || String(lastIdx + 1);
+                        while (pendingBeforeMeasure.length > 0) {
+                            const bm = pendingBeforeMeasure.shift();
+                            addEntry(bookmarkResults, seenBookmarkKeys, getBookmarkLabel(bm), lastIdx, lastNum, 'bookmark');
+                        }
+                    }
+                }
+            } else {
+                // Rare <score-timewise> format: <measure> elements are top-level
+                const measures = Array.from(doc.querySelectorAll('score-timewise > measure'));
+                measures.forEach((measureEl, mIdx) => {
+                    const mNum = measureEl.getAttribute('number')?.trim() || String(mIdx + 1);
+                    measureEl.querySelectorAll('bookmark').forEach((bm) => {
+                        addEntry(bookmarkResults, seenBookmarkKeys, getBookmarkLabel(bm), mIdx, mNum, 'bookmark');
+                    });
+                    measureEl.querySelectorAll('direction > direction-type > rehearsal').forEach((reh) => {
+                        addEntry(rehearsalResults, seenRehearsalKeys, reh.textContent, mIdx, mNum, 'rehearsal');
+                    });
+                });
+            }
+
+            // Also check top-level <score-partwise > bookmark> with element/position attributes
+            const topBookmarks = Array.from(doc.querySelectorAll('score-partwise > bookmark, score-timewise > bookmark'));
+            topBookmarks.forEach((bm) => {
+                const posAttr = bm.getAttribute('position');
+                const posNum = posAttr ? parseInt(posAttr, 10) : 1;
+                const mIdx = Number.isFinite(posNum) && posNum > 0 ? posNum - 1 : 0;
+                addEntry(bookmarkResults, seenBookmarkKeys, getBookmarkLabel(bm), mIdx, String(mIdx + 1), 'bookmark');
+            });
+
+            const chosen = bookmarkResults.length > 0 ? bookmarkResults : rehearsalResults;
+            chosen.sort((a, b) => a.measureIndex - b.measureIndex);
+            return chosen;
+        } catch (e) {
+            console.warn('[PYP] Could not parse score bookmarks:', e);
+            return [];
+        }
+    }
+
+    function jumpToScoreBookmark(bookmark) {
+        if (!bookmark || !state.scoreLoaded || !state.barData.length) return;
+        let targetPlayIdx = state.barData.findIndex((b) => b.measureIndex === bookmark.measureIndex);
+        if (targetPlayIdx < 0) {
+            targetPlayIdx = Math.max(0, Math.min(state.barData.length - 1, bookmark.measureIndex));
+        }
+
+        // If an A-B loop is active and the target bookmark lies outside it, exit the loop cleanly
+        if (state.loopEnabled) {
+            const targetBar = state.barData[targetPlayIdx];
+            const { startTicks, endTicks } = getActiveLoopTickBounds();
+            if (targetBar && (targetBar.startTicks < startTicks - 1 || targetBar.startTicks >= endTicks)) {
+                setLoopEnabled(false, { silent: true });
+            }
+        }
+
+        jumpToBar(targetPlayIdx);
+        updateActiveScoreBookmarkHighlight(state.currentTicks);
+    }
+
+    function renderScoreBookmarksUI() {
+        const bar = dom.scoreBookmarksBar;
+        const list = dom.scoreBookmarksList;
+        const labelText = dom.scoreBookmarksLabelText;
+        if (!bar || !list) return;
+
+        const bookmarks = Array.isArray(state.scoreBookmarks) ? state.scoreBookmarks : [];
+        if (!state.scoreLoaded || bookmarks.length === 0) {
+            bar.hidden = true;
+            list.innerHTML = '';
+            state.activeBookmarkIndex = -1;
+            return;
+        }
+
+        const isRehearsalOnly = bookmarks.every((b) => b.kind === 'rehearsal');
+        if (labelText) {
+            labelText.textContent = isRehearsalOnly ? 'Sections' : 'Bookmarks';
+        }
+
+        list.innerHTML = '';
+        const frag = document.createDocumentFragment();
+        bookmarks.forEach((bm, idx) => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'score-bookmark-btn';
+            btn.dataset.bookmarkIdx = String(idx);
+            btn.setAttribute('role', 'listitem');
+            const barMatch = state.barData.find((b) => b.measureIndex === bm.measureIndex);
+            const displayBarNum = barMatch ? barMatch.barNumber : bm.measureNumber;
+            btn.title = `Jump to "${bm.name}" (Bar ${displayBarNum})`;
+
+            const nameSpan = document.createElement('span');
+            nameSpan.textContent = bm.name;
+            btn.appendChild(nameSpan);
+
+            const numSpan = document.createElement('span');
+            numSpan.className = 'score-bookmark-bar-num';
+            numSpan.textContent = `m.${displayBarNum}`;
+            btn.appendChild(numSpan);
+
+            btn.addEventListener('click', () => {
+                jumpToScoreBookmark(bm);
+            });
+            frag.appendChild(btn);
+        });
+        list.appendChild(frag);
+        bar.hidden = false;
+        state.activeBookmarkIndex = -1;
+        updateActiveScoreBookmarkHighlight(state.currentTicks);
+    }
+
+    function updateActiveScoreBookmarkHighlight(ticks) {
+        if (!state.scoreBookmarks || state.scoreBookmarks.length === 0 || !dom.scoreBookmarksList) return;
+        const barObj = getBarObjAtTicks(ticks);
+        const currMeasureIdx = barObj ? barObj.measureIndex : 0;
+
+        let activeIdx = -1;
+        for (let i = 0; i < state.scoreBookmarks.length; i++) {
+            if (state.scoreBookmarks[i].measureIndex <= currMeasureIdx) {
+                activeIdx = i;
+            } else {
+                break;
+            }
+        }
+        if (activeIdx === state.activeBookmarkIndex) return;
+        state.activeBookmarkIndex = activeIdx;
+
+        const buttons = dom.scoreBookmarksList.querySelectorAll('.score-bookmark-btn');
+        buttons.forEach((btn, idx) => {
+            const isAct = idx === activeIdx;
+            btn.classList.toggle('active', isAct);
+            if (isAct) btn.setAttribute('aria-current', 'true');
+            else btn.removeAttribute('aria-current');
+        });
+    }
+
     function parseRawXmlPartMetadata(xmlContent) {
         const metaMap = {};
         if (typeof xmlContent !== 'string' || !xmlContent.trim().startsWith('<')) {
@@ -4193,6 +4424,7 @@
         if (dom.currentTimeDisplay) {
             dom.currentTimeDisplay.textContent = formatBarReadout(ticks);
         }
+        updateActiveScoreBookmarkHighlight(ticks);
     }
 
     function setupTimelineUI() {
@@ -8274,6 +8506,9 @@
         state.scoreTitle = fallbackTitle;
         state.scoreFileBaseName = stripScoreExtension(fileBaseName) || fallbackTitle;
         state.rawXmlPartMeta = parseRawXmlPartMetadata(content);
+        state.scoreBookmarks = [];
+        state.activeBookmarkIndex = -1;
+        renderScoreBookmarksUI();
         state.parts = {};
         state.activeAuditionPartId = null;
         state.currentTicks = 0;
@@ -8360,6 +8595,9 @@
 
             // Automatically expand part mixer before extracting/centering so viewport height is final
             extractScoreData(false);
+            state.scoreBookmarks = await extractScoreBookmarksFromContent(content);
+            if (loadGen !== state.loadGenerationId) return;
+            renderScoreBookmarksUI();
             randomizeTempoWithin10Percent({ showToast: false });
             setScoreControlsEnabled(true);
             syncBatchMp3ButtonState();
@@ -10909,6 +11147,9 @@
         state.loopEnabled = false;
         state.melismaTrainerEnabled = false;
         state.savedSections = [];
+        state.scoreBookmarks = [];
+        state.activeBookmarkIndex = -1;
+        renderScoreBookmarksUI();
         state.loopStartBar = 1;
         state.loopEndBar = 4;
         cancelLoopPickMode();
