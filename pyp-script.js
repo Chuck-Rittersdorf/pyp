@@ -284,6 +284,7 @@
         lastContinuousSystemY: null,
         isSliderDragging: false,
         wasPlayingBeforeDrag: false,
+        isUserPanningScore: false,
 
         // Loop & Metronome
         loopEnabled: false,
@@ -3739,9 +3740,9 @@
 
         if (state.continuousScrollMode) {
 
-            if (keepViewport) {
-                // When clicking a note while paused, keep the score paper stationary under the mouse
-                // and mark camera to glide smoothly to center when Play is pressed!
+            if (keepViewport || state.isUserPanningScore) {
+                // When clicking a note while paused, or while the user is actively grabbing/panning the score,
+                // keep the score paper under the user's hand and glide smoothly to center when released/playing.
                 state.cameraScrollX = box.scrollLeft;
                 state.isCameraGliding = true;
                 const inner = box.querySelector('.osmd-score-inner');
@@ -12113,6 +12114,14 @@
 
             let longPressTimer = null;
             let longPressTriggered = false;
+            let mousePanCandidate = false;
+            let mousePanMoved = false;
+            let mousePanPointerId = null;
+            let mousePanStartX = 0;
+            let mousePanStartY = 0;
+            let mousePanStartScrollLeft = 0;
+            let mousePanStartScrollTop = 0;
+            let suppressNextScoreClick = false;
 
             const clearLongPressTimer = () => {
                 if (longPressTimer) {
@@ -12120,6 +12129,40 @@
                     longPressTimer = null;
                 }
             };
+
+            const endMousePan = (e) => {
+                if (!mousePanCandidate && !mousePanMoved) return;
+                const didMove = mousePanMoved;
+                const pid = mousePanPointerId;
+                mousePanCandidate = false;
+                mousePanMoved = false;
+                mousePanPointerId = null;
+                state.isUserPanningScore = false;
+                dom.scoreDisplayArea.classList.remove('is-panning');
+                if (pid !== null && typeof dom.scoreDisplayArea.releasePointerCapture === 'function') {
+                    try {
+                        if (dom.scoreDisplayArea.hasPointerCapture(pid)) {
+                            dom.scoreDisplayArea.releasePointerCapture(pid);
+                        }
+                    } catch (_) { /* ignore */ }
+                }
+                if (didMove) {
+                    suppressNextScoreClick = true;
+                    window.setTimeout(() => { suppressNextScoreClick = false; }, 0);
+                }
+            };
+
+            // Prevent accidental native text selection (lyrics/titles turning blue) or ghost-dragging inside loaded scores
+            dom.scoreDisplayArea.addEventListener('selectstart', (e) => {
+                if (state.scoreLoaded && !isInteractiveWelcomeTarget(e.target)) {
+                    e.preventDefault();
+                }
+            });
+            dom.scoreDisplayArea.addEventListener('dragstart', (e) => {
+                if (state.scoreLoaded) {
+                    e.preventDefault();
+                }
+            });
 
             dom.scoreDisplayArea.addEventListener('pointerdown', (e) => {
                 clearLongPressTimer();
@@ -12132,7 +12175,34 @@
                     pointerDownPos = null;
                     return;
                 }
+
+                // Do not hijack clicks on the native horizontal or vertical scrollbar tracks
+                const box = dom.scoreDisplayArea;
+                const rect = box.getBoundingClientRect();
+                const onVerticalScrollbar = e.clientX >= rect.left + box.clientWidth;
+                const onHorizontalScrollbar = e.clientY >= rect.top + box.clientHeight;
+                if (onVerticalScrollbar || onHorizontalScrollbar) {
+                    pointerDownPos = null;
+                    return;
+                }
+
                 pointerDownPos = { x: e.clientX, y: e.clientY };
+
+                // Desktop mouse grab-and-drag panning (primary button, without Shift which is reserved for A-B loop)
+                if (e.pointerType === 'mouse' && e.button === 0) {
+                    // Prevent native browser text/SVG selection on drag or rapid clicks
+                    e.preventDefault();
+                    if (!e.shiftKey) {
+                        mousePanCandidate = true;
+                        mousePanMoved = false;
+                        mousePanPointerId = e.pointerId;
+                        mousePanStartX = e.clientX;
+                        mousePanStartY = e.clientY;
+                        mousePanStartScrollLeft = box.scrollLeft;
+                        mousePanStartScrollTop = box.scrollTop;
+                    }
+                    return;
+                }
 
                 // Mobile / touch Long-Press (~420ms) on any note/bar sets Loop Start (A) and arms next tap for End (B)
                 if (e.pointerType === 'touch' || e.pointerType === 'pen') {
@@ -12155,17 +12225,53 @@
             });
 
             dom.scoreDisplayArea.addEventListener('pointermove', (e) => {
+                if (mousePanCandidate && e.pointerId === mousePanPointerId) {
+                    const dx = e.clientX - mousePanStartX;
+                    const dy = e.clientY - mousePanStartY;
+                    if (!mousePanMoved && Math.hypot(dx, dy) > 6) {
+                        mousePanMoved = true;
+                        state.isUserPanningScore = true;
+                        dom.scoreDisplayArea.classList.add('is-panning');
+                        if (typeof dom.scoreDisplayArea.setPointerCapture === 'function') {
+                            try { dom.scoreDisplayArea.setPointerCapture(e.pointerId); } catch (_) { /* ignore */ }
+                        }
+                    }
+                    if (mousePanMoved) {
+                        const box = dom.scoreDisplayArea;
+                        box.scrollLeft = mousePanStartScrollLeft - dx;
+                        box.scrollTop = mousePanStartScrollTop - dy;
+                        state.cameraScrollX = box.scrollLeft;
+                        state.isCameraGliding = true;
+                    }
+                    return;
+                }
+
                 if (!longPressTimer || !pointerDownPos) return;
                 if (Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y) > 12) {
                     clearLongPressTimer();
                 }
             });
 
-            dom.scoreDisplayArea.addEventListener('pointerup', clearLongPressTimer);
-            dom.scoreDisplayArea.addEventListener('pointercancel', clearLongPressTimer);
+            dom.scoreDisplayArea.addEventListener('pointerup', (e) => {
+                clearLongPressTimer();
+                endMousePan(e);
+            });
+            dom.scoreDisplayArea.addEventListener('pointercancel', (e) => {
+                clearLongPressTimer();
+                endMousePan(e);
+            });
+            dom.scoreDisplayArea.addEventListener('lostpointercapture', (e) => {
+                clearLongPressTimer();
+                endMousePan(e);
+            });
 
             dom.scoreDisplayArea.addEventListener('click', (e) => {
                 clearLongPressTimer();
+                if (suppressNextScoreClick) {
+                    suppressNextScoreClick = false;
+                    pointerDownPos = null;
+                    return;
+                }
                 if (longPressTriggered) {
                     longPressTriggered = false;
                     pointerDownPos = null;

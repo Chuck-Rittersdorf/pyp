@@ -1296,7 +1296,35 @@ body.viewport-fullscreen .viewport-floating-hud {
 }
 
 .score-display-box.score-loaded {
-    cursor: pointer;
+    cursor: grab;
+    user-select: none;
+    -webkit-user-select: none;
+    -moz-user-select: none;
+    -ms-user-select: none;
+    -webkit-touch-callout: none;
+    -webkit-user-drag: none;
+}
+
+.score-display-box.score-loaded *,
+.score-display-box.score-loaded svg,
+.score-display-box.score-loaded text,
+.score-display-box.score-loaded tspan {
+    user-select: none;
+    -webkit-user-select: none;
+    -moz-user-select: none;
+    -ms-user-select: none;
+    -webkit-touch-callout: none;
+    -webkit-user-drag: none;
+}
+
+.score-display-box.score-loaded::selection,
+.score-display-box.score-loaded *::selection {
+    background: transparent;
+}
+
+.score-display-box.score-loaded.is-panning,
+.score-display-box.score-loaded.is-panning * {
+    cursor: grabbing !important;
 }
 
 .score-display-box>div[id^="osmdSvgPage"],
