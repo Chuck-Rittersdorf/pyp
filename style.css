@@ -1322,6 +1322,11 @@ body.viewport-fullscreen .viewport-floating-hud {
     background: transparent;
 }
 
+.score-display-box.score-loaded .pyp-clickable-note,
+.score-display-box.score-loaded .pyp-clickable-note * {
+    cursor: pointer;
+}
+
 .score-display-box.score-loaded.is-panning,
 .score-display-box.score-loaded.is-panning * {
     cursor: grabbing !important;

@@ -267,6 +267,8 @@
         cursorSteps: [],    // { stepIdx, ticks, realValue, sourceRealValue, measureIndex, playBarIndex, x, y, height, svgNotes }
         sourceBarData: [],  // Linear written measures (1-to-1 with SourceMeasures): { barNumber, measureIndex, startTicks, endTicks, durationRealValue, numerator, denominator, bpm }
         barData: [],        // Playback timeline bars (equals sourceBarData when repeats OFF; unrolled passes when repeats ON)
+        tempoEvents: [],    // Authoritative chronological tempo map [{ ticks, bpm }] across playback timeline (incl. mid-bar changes)
+        rawXmlTempoEvents: [], // Raw XML <sound tempo> events [{ measureIndex, offsetWhole, bpm }]
         metronomeBeats: [], // { ticks, isDownbeat }
         currentStepIndex: 0,
 
@@ -321,6 +323,7 @@
         metronomeSynth: null,
         metronomeGain: null,
         playbackPart: null,
+        tempoPart: null,
         metronomePart: null,
         btKeepAliveSource: null,
         btKeepAliveGain: null,
@@ -342,6 +345,94 @@
     /**
      * Parses <score-part> metadata from uncompressed MusicXML string if available.
      */
+    async function resolveRawXmlTextFromContent(content) {
+        if (typeof content !== 'string') return '';
+        if (content.trim().startsWith('<')) return content;
+        if (content.startsWith('PK') && window.opensheetmusicdisplay?.MXLHelper?.MXLtoXMLstring) {
+            try {
+                const xml = await window.opensheetmusicdisplay.MXLHelper.MXLtoXMLstring(content);
+                return (typeof xml === 'string' && xml.trim().startsWith('<')) ? xml : '';
+            } catch (_) {
+                return '';
+            }
+        }
+        return '';
+    }
+
+    /**
+     * Extracts ALL <sound tempo="..."/> events from MusicXML (both bar-start and mid-measure,
+     * including tempo changes placed right after rests or final bars without a <metronome> tag
+     * that OSMD's m.TempoInBPM can miss).
+     */
+    function parseRawXmlTempoEvents(xmlContent) {
+        if (typeof xmlContent !== 'string' || !xmlContent.trim().startsWith('<')) return [];
+        try {
+            const parser = new DOMParser();
+            const doc = parser.parseFromString(xmlContent, 'application/xml');
+            if (doc.querySelector('parsererror')) return [];
+
+            const events = [];
+            const seenKeys = new Set();
+            const recordTempo = (measureIndex, offsetWhole, rawVal) => {
+                const bpm = parseFloat(rawVal);
+                if (!Number.isFinite(bpm) || bpm < 10 || bpm > 480) return;
+                const cleanOffset = Math.max(0, Math.round(offsetWhole * 1920) / 1920);
+                const key = `${measureIndex}|${cleanOffset}`;
+                if (seenKeys.has(key)) return;
+                seenKeys.add(key);
+                events.push({ measureIndex, offsetWhole: cleanOffset, bpm });
+            };
+
+            const parts = Array.from(doc.querySelectorAll('score-partwise > part'));
+            for (const part of parts) {
+                let divisions = 1;
+                const measures = Array.from(part.children).filter((el) => (el.localName || el.tagName || '').toLowerCase() === 'measure');
+                for (let mIdx = 0; mIdx < measures.length; mIdx++) {
+                    const measureEl = measures[mIdx];
+                    let cursorDiv = 0;
+                    for (const child of Array.from(measureEl.children)) {
+                        const tag = (child.localName || child.tagName || '').toLowerCase();
+                        if (tag === 'attributes') {
+                            const divText = child.querySelector('divisions')?.textContent?.trim();
+                            const parsedDiv = divText ? parseFloat(divText) : NaN;
+                            if (Number.isFinite(parsedDiv) && parsedDiv > 0) divisions = parsedDiv;
+                        } else if (tag === 'sound') {
+                            const tAttr = child.getAttribute('tempo');
+                            if (tAttr) recordTempo(mIdx, cursorDiv / (4 * divisions), tAttr);
+                        } else if (tag === 'direction') {
+                            const soundEl = child.querySelector('sound[tempo]');
+                            if (soundEl) {
+                                const tAttr = soundEl.getAttribute('tempo');
+                                const offsetText = child.querySelector('offset')?.textContent?.trim();
+                                const offsetDiv = offsetText ? (parseFloat(offsetText) || 0) : 0;
+                                recordTempo(mIdx, Math.max(0, cursorDiv + offsetDiv) / (4 * divisions), tAttr);
+                            }
+                        } else if (tag === 'note') {
+                            if (child.querySelector('grace') || child.querySelector('chord')) continue;
+                            const durText = child.querySelector('duration')?.textContent?.trim();
+                            const dur = durText ? parseFloat(durText) : 0;
+                            if (Number.isFinite(dur) && dur > 0) cursorDiv += dur;
+                        } else if (tag === 'forward') {
+                            const durText = child.querySelector('duration')?.textContent?.trim();
+                            const dur = durText ? parseFloat(durText) : 0;
+                            if (Number.isFinite(dur) && dur > 0) cursorDiv += dur;
+                        } else if (tag === 'backup') {
+                            const durText = child.querySelector('duration')?.textContent?.trim();
+                            const dur = durText ? parseFloat(durText) : 0;
+                            if (Number.isFinite(dur) && dur > 0) cursorDiv = Math.max(0, cursorDiv - dur);
+                        }
+                    }
+                }
+            }
+
+            events.sort((a, b) => (a.measureIndex - b.measureIndex) || (a.offsetWhole - b.offsetWhole));
+            return events;
+        } catch (e) {
+            console.warn('[PYP] Could not parse XML tempo events:', e);
+            return [];
+        }
+    }
+
     /**
      * Extracts structural navigation bookmarks from a MusicXML document.
      * Supports:
@@ -350,19 +441,8 @@
      * Also transparently unzips compressed .mxl content when MXLHelper is available.
      */
     async function extractScoreBookmarksFromContent(content) {
-        let xmlText = '';
-        if (typeof content === 'string') {
-            if (content.trim().startsWith('<')) {
-                xmlText = content;
-            } else if (content.startsWith('PK') && window.opensheetmusicdisplay?.MXLHelper?.MXLtoXMLstring) {
-                try {
-                    xmlText = await window.opensheetmusicdisplay.MXLHelper.MXLtoXMLstring(content);
-                } catch (_) {
-                    return [];
-                }
-            }
-        }
-        if (!xmlText || !xmlText.trim().startsWith('<')) return [];
+        const xmlText = await resolveRawXmlTextFromContent(content);
+        if (!xmlText) return [];
 
         try {
             const parser = new DOMParser();
@@ -795,6 +875,78 @@
 
     function getEffectiveBpm() {
         return Math.max(10, state.activeBarBaseBpm * (state.tempoPercent / 100));
+    }
+
+    function getBaseBpmAtTicks(ticks) {
+        const events = state.tempoEvents;
+        if (Array.isArray(events) && events.length > 0) {
+            let lo = 0;
+            let hi = events.length - 1;
+            let res = events[0].bpm;
+            while (lo <= hi) {
+                const mid = (lo + hi) >> 1;
+                if (events[mid].ticks <= ticks + 1) {
+                    res = events[mid].bpm;
+                    lo = mid + 1;
+                } else {
+                    hi = mid - 1;
+                }
+            }
+            return res || state.baseScoreBpm || CONFIG.DEFAULT_BPM;
+        }
+        const bar = getBarObjAtTicks(ticks);
+        return (bar && bar.bpm > 0) ? bar.bpm : (state.baseScoreBpm || CONFIG.DEFAULT_BPM);
+    }
+
+    /**
+     * Computes a note's exact real-time duration in seconds by integrating across
+     * state.tempoEvents from startTicks to startTicks + durationTicks.
+     * Eliminates cut-off notes at section/rest tempo transitions caused by Tone.Transport's
+     * lookAhead reading the previous bar's BPM before requestAnimationFrame updates it,
+     * and handles notes tied across tempo changes accurately.
+     */
+    function computeNoteDurationSeconds(startTicks, durationWhole, tempoScale = (state.tempoPercent / 100)) {
+        const scale = Math.max(0.1, tempoScale || 1);
+        const tpWhole = Math.max(1, state.ticksPerWhole || 768);
+        const totalDurTicks = Math.max(0, durationWhole * tpWhole);
+        if (totalDurTicks <= 0) return 0.05;
+
+        const events = state.tempoEvents;
+        if (!Array.isArray(events) || events.length === 0) {
+            const bpm = Math.max(10, getBaseBpmAtTicks(startTicks) * scale);
+            return (durationWhole * (60 / bpm) * 4);
+        }
+
+        const endTicks = startTicks + totalDurTicks;
+        let lo = 0;
+        let hi = events.length - 1;
+        let segIdx = 0;
+        while (lo <= hi) {
+            const mid = (lo + hi) >> 1;
+            if (events[mid].ticks <= startTicks + 1) {
+                segIdx = mid;
+                lo = mid + 1;
+            } else {
+                hi = mid - 1;
+            }
+        }
+
+        let sec = 0;
+        let cursor = startTicks;
+        while (cursor < endTicks) {
+            const segBpm = Math.max(10, (events[segIdx]?.bpm || state.baseScoreBpm || CONFIG.DEFAULT_BPM) * scale);
+            const nextEvTicks = (segIdx + 1 < events.length) ? events[segIdx + 1].ticks : Infinity;
+            const segEnd = Math.min(endTicks, nextEvTicks);
+            const spanTicks = Math.max(0, segEnd - cursor);
+            sec += (spanTicks / tpWhole) * ((60 / segBpm) * 4);
+            cursor = segEnd;
+            if (segIdx + 1 < events.length && cursor >= nextEvTicks) {
+                segIdx++;
+            } else {
+                break;
+            }
+        }
+        return sec;
     }
 
     function getBarObjAtTicks(ticks) {
@@ -1611,10 +1763,9 @@
                     return;
                 }
 
-                const currentBar = getBarObjAtTicks(audibleTicks);
-                if (currentBar && currentBar.bpm !== state.activeBarBaseBpm) {
-                    state.activeBarBaseBpm = currentBar.bpm;
-                    Tone.Transport.bpm.value = getEffectiveBpm();
+                const currentBaseBpm = getBaseBpmAtTicks(audibleTicks);
+                if (currentBaseBpm !== state.activeBarBaseBpm) {
+                    state.activeBarBaseBpm = currentBaseBpm;
                     updateTempoReadoutUI();
                 }
             }, 75);
@@ -1790,6 +1941,14 @@
     // ===========================================
 
     function disposeToneParts() {
+        if (state.tempoPart) {
+            try {
+                state.tempoPart.stop(0);
+                state.tempoPart.clear();
+                state.tempoPart.dispose();
+            } catch (_) { /* ignore */ }
+            state.tempoPart = null;
+        }
         if (state.playbackPart) {
             try {
                 state.playbackPart.stop(0);
@@ -1813,9 +1972,41 @@
 
         if (!state.notes.length) return;
 
-        // Schedule every note on exact musical ticks ("${ticks}i") — 100% invariant to live BPM changes!
+        // 1. Schedule sample-accurate Transport BPM transitions BEFORE note events so
+        //    beat 1 of every new section / post-rest tempo change runs at the exact new BPM
+        //    with zero lookAhead lag.
+        if (Array.isArray(state.tempoEvents) && state.tempoEvents.length > 0) {
+            const tempoPartEvents = state.tempoEvents.map((te) => ({
+                time: `${te.ticks}i`,
+                ticks: te.ticks,
+                bpm: te.bpm,
+            }));
+
+            state.tempoPart = new Tone.Part((audioTime, ev) => {
+                const effBpm = Math.max(10, ev.bpm * (state.tempoPercent / 100));
+                try {
+                    Tone.Transport.bpm.setValueAtTime(effBpm, audioTime);
+                } catch (_) {
+                    Tone.Transport.bpm.value = effBpm;
+                }
+                if (typeof Tone.Draw?.schedule === 'function') {
+                    Tone.Draw.schedule(() => {
+                        if (state.isPlaying) {
+                            state.activeBarBaseBpm = ev.bpm;
+                            updateTempoReadoutUI();
+                        }
+                    }, audioTime);
+                }
+            }, tempoPartEvents);
+
+            state.tempoPart.start(0);
+            state.tempoPart.loop = false;
+        }
+
+        // 2. Schedule every note on exact musical ticks ("${ticks}i") — 100% invariant to live BPM changes!
         const partEvents = state.notes.map((n) => ({
             time: `${n.ticks}i`,
+            ticks: n.ticks,
             midi: n.midi,
             durationWhole: n.durationWhole,
             partId: n.partId,
@@ -1841,11 +2032,11 @@
             // Live concert pitch frequency (supports real-time 440Hz / 415Hz switching!)
             const freqHz = state.concertPitchHz * Math.pow(2, (ev.midi - 69) / 12);
 
-            // Live tempo-scaled duration with instrument-specific legato/articulation factor
-            const liveBpm = Math.max(10, Tone.Transport.bpm.value || getEffectiveBpm());
-            const secPerWhole = (60 / liveBpm) * 4;
+            // Exact segment-integrated note duration at ev.ticks (immune to lookAhead BPM lag at tempo transitions
+            // and accurate across notes tied over tempo changes!)
             const durFactor = def.durationFactor ?? 0.95;
-            const durationSec = Math.max(0.05, ev.durationWhole * secPerWhole * durFactor);
+            const rawDurSec = computeNoteDurationSeconds(ev.ticks, ev.durationWhole, state.tempoPercent / 100);
+            const durationSec = Math.max(0.05, rawDurSec * durFactor);
 
             // Enhance articulation contrast when a part is highlighted ('H'),
             // and gently tame ultra-fast 32nd/64th-note written-out trills & timpani rolls (e.g. in BWV 248) so overlapping release tails don't clip
@@ -1896,6 +2087,10 @@
             return;
         }
         try {
+            if (state.tempoPart && state.tempoPart.state !== 'started') {
+                state.tempoPart.cancel(0);
+                state.tempoPart.start(0);
+            }
             if (state.playbackPart.state !== 'started') {
                 state.playbackPart.cancel(0);
                 state.playbackPart.start(0);
@@ -2023,12 +2218,41 @@
             barData = [];
             metronomeBeats = [];
             let runningBpm = state.baseScoreBpm;
+            let prevOsmdBpm = 0;
+            const xmlTempoByMeasure = new Map();
+            if (Array.isArray(state.rawXmlTempoEvents)) {
+                for (const te of state.rawXmlTempoEvents) {
+                    if (!xmlTempoByMeasure.has(te.measureIndex)) xmlTempoByMeasure.set(te.measureIndex, []);
+                    xmlTempoByMeasure.get(te.measureIndex).push(te);
+                }
+            }
 
             for (let i = 0; i < sourceMeasures.length; i++) {
                 const m = sourceMeasures[i];
-                if (m.TempoInBPM && m.TempoInBPM > 0) {
-                    runningBpm = m.TempoInBPM;
+                const osmdBpm = (m.TempoInBPM && m.TempoInBPM > 0) ? m.TempoInBPM : 0;
+                const osmdChanged = osmdBpm > 0 && (i === 0 || osmdBpm !== prevOsmdBpm);
+                if (osmdBpm > 0) prevOsmdBpm = osmdBpm;
+
+                const xmlEvents = (xmlTempoByMeasure.get(i) || []).slice().sort((a, b) => a.offsetWhole - b.offsetWhole);
+                const xmlStartEvent = xmlEvents.find((e) => e.offsetWhole <= 0.001);
+                const barTempoChanges = [];
+
+                if (xmlStartEvent) {
+                    runningBpm = xmlStartEvent.bpm;
+                    barTempoChanges.push({ offsetWhole: 0, bpm: runningBpm });
+                } else if (osmdChanged && (i === 0 || osmdBpm !== runningBpm)) {
+                    runningBpm = osmdBpm;
+                    barTempoChanges.push({ offsetWhole: 0, bpm: runningBpm });
                 }
+
+                const barStartBpm = runningBpm;
+                for (const te of xmlEvents) {
+                    if (te.offsetWhole > 0.001) {
+                        runningBpm = te.bpm;
+                        barTempoChanges.push({ offsetWhole: te.offsetWhole, bpm: te.bpm });
+                    }
+                }
+
                 const startWhole = m.AbsoluteTimestamp?.RealValue ?? 0;
                 const durWhole = m.Duration?.RealValue ?? 1;
                 const startTicks = realValueToTicks(startWhole);
@@ -2049,7 +2273,8 @@
                     durationRealValue: durWhole,
                     numerator,
                     denominator,
-                    bpm: runningBpm,
+                    bpm: barStartBpm,
+                    tempoChanges: barTempoChanges,
                     passNumber: 1,
                     totalPasses: 1,
                 });
@@ -2337,6 +2562,7 @@
                             numerator: srcBar.numerator,
                             denominator: srcBar.denominator,
                             bpm: srcBar.bpm,
+                            tempoChanges: srcBar.tempoChanges || [],
                             passNumber: visitNum,
                             totalPasses: 1,
                         };
@@ -2502,6 +2728,9 @@
                                 const pos = gEntry?.gn?.PositionAndShape?.AbsolutePosition;
                                 const noteX = (pos && typeof pos.x === 'number') ? (pos.x * unitToPx) : (stepX + 6 * effZoom);
                                 const noteY = (pos && typeof pos.y === 'number') ? (pos.y * unitToPx) : null;
+                                if (gEntry?.svgEl && gEntry.svgEl.classList) {
+                                    gEntry.svgEl.classList.add('pyp-clickable-note');
+                                }
 
                                 clickableNotes.push({
                                     stepIdx,
@@ -2651,6 +2880,39 @@
             state.sourceBarData = sourceBarData;
             state.barData = barData;
             state.metronomeBeats = metronomeBeats;
+
+            // Build authoritative chronological tempo map across barData (including mid-bar XML tempo changes and unrolled repeats)
+            const rawTempoTimeline = [];
+            for (let i = 0; i < barData.length; i++) {
+                const b = barData[i];
+                const barChanges = Array.isArray(b.tempoChanges) ? b.tempoChanges : [];
+                const hasStartChange = barChanges.some((c) => c.offsetWhole <= 0.001);
+                if (!hasStartChange && b.bpm > 0) {
+                    rawTempoTimeline.push({ ticks: b.startTicks, bpm: b.bpm });
+                }
+                for (const c of barChanges) {
+                    const evTicks = Math.min(b.endTicks, b.startTicks + realValueToTicks(c.offsetWhole));
+                    rawTempoTimeline.push({ ticks: evTicks, bpm: c.bpm });
+                }
+            }
+            rawTempoTimeline.sort((a, b) => a.ticks - b.ticks);
+            const mergedTempoEvents = [];
+            for (const te of rawTempoTimeline) {
+                const last = mergedTempoEvents[mergedTempoEvents.length - 1];
+                if (last && Math.abs(last.ticks - te.ticks) <= 1) {
+                    last.bpm = te.bpm;
+                } else if (!last || Math.abs(last.bpm - te.bpm) > 0.01) {
+                    mergedTempoEvents.push({ ticks: te.ticks, bpm: te.bpm });
+                }
+            }
+            if (mergedTempoEvents.length === 0) {
+                mergedTempoEvents.push({ ticks: 0, bpm: state.baseScoreBpm || CONFIG.DEFAULT_BPM });
+            } else if (mergedTempoEvents[0].ticks > 0) {
+                mergedTempoEvents.unshift({ ticks: 0, bpm: state.baseScoreBpm || mergedTempoEvents[0].bpm });
+            }
+            state.tempoEvents = mergedTempoEvents;
+            state.baseScoreBpm = mergedTempoEvents[0].bpm;
+            state.activeBarBaseBpm = mergedTempoEvents[0].bpm;
         }
 
         // Compute horizontal end X of the final played measure's barline for smooth panning through the last measure
@@ -3976,11 +4238,11 @@
 
         state.currentTicks = audibleTicks;
 
-        // 3. Apply mid-score tempo changes if crossing into a bar with a new base BPM
-        const currentBar = getBarObjAtTicks(audibleTicks);
-        if (currentBar && currentBar.bpm !== state.activeBarBaseBpm) {
-            state.activeBarBaseBpm = currentBar.bpm;
-            Tone.Transport.bpm.value = getEffectiveBpm();
+        // 3. Keep UI tempo readout synced to the audible musical position
+        //    (Transport BPM itself is driven sample-accurately by state.tempoPart — never stomp it behind lookAhead!)
+        const audibleBaseBpm = getBaseBpmAtTicks(audibleTicks);
+        if (audibleBaseBpm !== state.activeBarBaseBpm) {
+            state.activeBarBaseBpm = audibleBaseBpm;
             updateTempoReadoutUI();
         }
 
@@ -4051,12 +4313,11 @@
         releaseAllInstruments();
         clearAllNoteHighlights();
 
-        const bar = getBarObjAtTicks(targetTicks);
-        if (bar) {
-            state.activeBarBaseBpm = bar.bpm;
-            Tone.Transport.bpm.value = getEffectiveBpm();
-            updateTempoReadoutUI();
-        }
+        const targetBaseBpm = getBaseBpmAtTicks(targetTicks);
+        state.activeBarBaseBpm = targetBaseBpm;
+        try { Tone.Transport.bpm.cancelScheduledValues(Tone.now()); } catch (_) { /* ignore */ }
+        Tone.Transport.bpm.value = getEffectiveBpm();
+        updateTempoReadoutUI();
 
         // 2. Reuse existing Tone.Part in <0.1ms and complete all cursor/DOM updates BEFORE restarting the audio clock
         ensureTonePartsScheduled();
@@ -4122,11 +4383,9 @@
             startTicks = 0;
         }
 
-        // Ensure bar base tempo is accurate for startTicks
-        const startBar = getBarObjAtTicks(startTicks);
-        if (startBar) {
-            state.activeBarBaseBpm = startBar.bpm;
-        }
+        // Ensure base tempo is accurate for startTicks and clear any stale scheduled BPM ramps
+        state.activeBarBaseBpm = getBaseBpmAtTicks(startTicks);
+        try { Tone.Transport.bpm.cancelScheduledValues(Tone.now()); } catch (_) { /* ignore */ }
         Tone.Transport.bpm.value = getEffectiveBpm();
         updateTempoReadoutUI();
 
@@ -4236,14 +4495,13 @@
             Tone.Transport.ticks = snappedTicks;
         }
 
-        const bar = getBarObjAtTicks(snappedTicks);
-        if (bar) {
-            state.activeBarBaseBpm = bar.bpm;
-            if (state.audioInitialized) {
-                Tone.Transport.bpm.value = getEffectiveBpm();
-            }
-            updateTempoReadoutUI();
+        const seekBaseBpm = getBaseBpmAtTicks(snappedTicks);
+        state.activeBarBaseBpm = seekBaseBpm;
+        if (state.audioInitialized) {
+            try { Tone.Transport.bpm.cancelScheduledValues(Tone.now()); } catch (_) { /* ignore */ }
+            Tone.Transport.bpm.value = getEffectiveBpm();
         }
+        updateTempoReadoutUI();
 
         moveCursorToStep(targetStep);
         updateCameraForTicks(snappedTicks, 0, snapScroll, keepViewport);
@@ -4462,7 +4720,11 @@
     function applyTempoPercent(pct) {
         state.tempoPercent = Math.max(CONFIG.MIN_TEMPO_PERCENT, Math.min(CONFIG.MAX_TEMPO_PERCENT, Math.round(pct)));
         if (state.audioInitialized) {
-            Tone.Transport.bpm.value = getEffectiveBpm();
+            const refTicks = state.isPlaying ? Math.max(0, Tone.Transport.ticks) : state.currentTicks;
+            const liveBase = getBaseBpmAtTicks(refTicks);
+            state.activeBarBaseBpm = liveBase;
+            try { Tone.Transport.bpm.cancelScheduledValues(Tone.now()); } catch (_) { /* ignore */ }
+            Tone.Transport.bpm.value = Math.max(10, liveBase * (state.tempoPercent / 100));
         }
         updateTempoReadoutUI();
     }
@@ -8578,7 +8840,11 @@
         state.scoreLoaded = false;
         state.scoreTitle = fallbackTitle;
         state.scoreFileBaseName = stripScoreExtension(fileBaseName) || fallbackTitle;
-        state.rawXmlPartMeta = parseRawXmlPartMetadata(content);
+        const resolvedXmlText = await resolveRawXmlTextFromContent(content);
+        if (loadGen !== state.loadGenerationId) return;
+        state.rawXmlPartMeta = parseRawXmlPartMetadata(resolvedXmlText || content);
+        state.rawXmlTempoEvents = parseRawXmlTempoEvents(resolvedXmlText || content);
+        state.tempoEvents = [];
         state.scoreBookmarks = [];
         state.activeBookmarkIndex = -1;
         renderScoreBookmarksUI();
@@ -11202,6 +11468,8 @@
         state.scoreTitle = '';
         state.scoreFileBaseName = '';
         state.rawXmlPartMeta = {};
+        state.rawXmlTempoEvents = [];
+        state.tempoEvents = [];
         state.parts = {};
         state.notes = [];
         state.allScoreNotes = [];
