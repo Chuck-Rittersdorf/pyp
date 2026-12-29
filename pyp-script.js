@@ -173,6 +173,7 @@
         repeatToggleButton: document.getElementById('repeatToggleButton'),
         repeatCountSelect: document.getElementById('repeatCountSelect'),
         metronomeToggleButton: document.getElementById('metronomeToggleButton'),
+        autoSkipRestsToggleButton: document.getElementById('autoSkipRestsToggleButton'),
 
         // View, Zoom, Pitch, Fullscreen
         viewContinuousBtn: document.getElementById('viewContinuousBtn'),
@@ -302,6 +303,8 @@
         scoreBookmarks: [], // Array of { name, measureIndex, measureNumber, kind } parsed from MusicXML <bookmark> or <rehearsal>
         activeBookmarkIndex: -1,
         metronomeEnabled: false,
+        autoSkipRestsEnabled: false,
+        lastAutoSkipTime: 0,
 
         // Audio Engine & Multi-Instrument Sample Cache
         audioInitialized: false,
@@ -3926,6 +3929,44 @@
             }
         }
 
+        // 1b. Auto-skip empty bars (3+ consecutive rests) for the highlighted part when enabled
+        if (state.autoSkipRestsEnabled && Array.isArray(state.highlightedRestRuns) && state.highlightedRestRuns.length > 0) {
+            const currentBarForSkip = getBarObjAtTicks(audibleTicks);
+            const currMIdx = currentBarForSkip ? currentBarForSkip.measureIndex : -1;
+            const autoRun = currMIdx >= 0
+                ? state.highlightedRestRuns.find((r) => currMIdx >= r.startM && currMIdx <= r.visibleEndM)
+                : null;
+            if (autoRun) {
+                const nowMs = performance.now();
+                if (!state.lastAutoSkipTime || (nowMs - state.lastAutoSkipTime) > 180) {
+                    const matchingTargetBar =
+                        state.barData.find((b) => b.measureIndex === autoRun.targetM && b.startTicks >= audibleTicks - 8) ||
+                        state.barData.find((b) => b.measureIndex === autoRun.targetM) ||
+                        autoRun.targetBar;
+                    if (matchingTargetBar) {
+                        const jumpStepIdx = getStepIndexAtTicks(matchingTargetBar.startTicks);
+                        const jumpStep = state.cursorSteps[jumpStepIdx];
+                        const jumpTicks = (jumpStep && jumpStep.measureIndex === autoRun.targetM)
+                            ? jumpStep.ticks
+                            : matchingTargetBar.startTicks;
+                        let allowSkip = true;
+                        if (state.loopEnabled && state.barData.length > 0) {
+                            const { startTicks: loopStart, endTicks: loopEnd } = getLoopBoundsTicks();
+                            if (jumpTicks < loopStart || jumpTicks >= loopEnd) {
+                                allowSkip = false;
+                            }
+                        }
+                        if (allowSkip && jumpTicks > audibleTicks + 8) {
+                            state.lastAutoSkipTime = nowMs;
+                            seekToTicks(jumpTicks, { snapScroll: false, keepPlaying: true, glideCamera: true });
+                            state.rafId = requestAnimationFrame(playbackFrameLoop);
+                            return;
+                        }
+                    }
+                }
+            }
+        }
+
         // 2. Handle End of Piece cleanly: stop and reset cursor back to the beginning
         if (audibleTicks >= state.totalMusicalTicks) {
             stopAtEndOfPiece();
@@ -4380,6 +4421,7 @@
             dom.stopButton,
             dom.nextBarButton,
             dom.loopToggleButton,
+            dom.autoSkipRestsToggleButton,
             dom.zoomOutBtn,
             dom.zoomResetBtn,
             dom.zoomInBtn,
@@ -6183,9 +6225,15 @@
         if (!layer) return;
 
         const activeRun = getActiveHighlightedRestRun();
+        const hasHighlightedPart = Object.values(state.parts).some((p) => p && p.highlighted && !p.hidden);
+        const suppressLabelsForAutoSkip = Boolean(state.autoSkipRestsEnabled && hasHighlightedPart);
 
         const buttons = layer.querySelectorAll('.multirest-skip-btn:not(.highlighted-rest-skip-btn)');
         buttons.forEach((btn) => {
+            if (suppressLabelsForAutoSkip) {
+                btn.hidden = true;
+                return;
+            }
             if (activeRun) {
                 const targetM = parseInt(btn.dataset.targetMeasure, 10);
                 // Avoid showing a duplicate/earlier tutti multi-rest button when the highlighted-part skip takes over
@@ -6202,7 +6250,7 @@
 
         const hlBtn = layer.querySelector('.highlighted-rest-skip-btn');
         if (hlBtn) {
-            if (!activeRun) {
+            if (!activeRun || suppressLabelsForAutoSkip) {
                 hlBtn.hidden = true;
                 hlBtn._activeRun = null;
             } else {
@@ -11599,6 +11647,28 @@
                 dom.metronomeToggleButton.classList.toggle('active', state.metronomeEnabled);
                 dom.metronomeToggleButton.setAttribute('aria-pressed', String(state.metronomeEnabled));
                 toast(state.metronomeEnabled ? 'Metronome ON' : 'Metronome OFF');
+            });
+        }
+
+        // Auto-Skip Empty Bars Toggle (for highlighted part)
+        if (dom.autoSkipRestsToggleButton) {
+            dom.autoSkipRestsToggleButton.addEventListener('click', () => {
+                state.autoSkipRestsEnabled = !state.autoSkipRestsEnabled;
+                state.lastAutoSkipTime = 0;
+                dom.autoSkipRestsToggleButton.classList.toggle('active', state.autoSkipRestsEnabled);
+                dom.autoSkipRestsToggleButton.setAttribute('aria-pressed', String(state.autoSkipRestsEnabled));
+                updateActiveMultiRestSkipVisibility(true);
+                if (state.autoSkipRestsEnabled) {
+                    const hlParts = Object.values(state.parts).filter((p) => p && p.highlighted && !p.hidden);
+                    if (hlParts.length > 0) {
+                        const names = hlParts.map((p) => p.name).join(', ');
+                        toast(`Auto-skip empty bars ON (${names} — keeps 1-bar count-in)`);
+                    } else {
+                        toast('Auto-skip empty bars ON — highlight a part (H) to activate');
+                    }
+                } else {
+                    toast('Auto-skip empty bars OFF');
+                }
             });
         }
 
