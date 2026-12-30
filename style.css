@@ -4065,6 +4065,108 @@ kbd {
     border: 1px solid #FCD34D;
 }
 
+/* Quick Part Switcher inside Focused Part Controls Card */
+.mob-part-switcher-block {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.86);
+    border: 1px solid #FDE68A;
+}
+
+.mob-part-switcher-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.mob-part-switcher-title {
+    font-size: 11.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: #78350F;
+}
+
+.mob-part-switcher-hint {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #64748B;
+}
+
+.mob-part-switcher-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.mob-part-switch-pill {
+    min-height: 40px;
+    padding: 4px 12px;
+    border-radius: 999px;
+    border: 1.5px solid #CBD5E1;
+    background: #FFFFFF;
+    color: #1E293B;
+    font-family: var(--font-sans);
+    font-size: 13.5px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    cursor: pointer;
+    transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.mob-part-switch-pill:active {
+    transform: scale(0.97);
+}
+
+.mob-part-switch-pill.active {
+    background: #F59E0B;
+    border-color: #D97706;
+    color: #FFFFFF;
+    box-shadow: 0 2px 6px rgba(217, 119, 6, 0.25);
+}
+
+.mob-panel-btn-text {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    overflow: hidden;
+}
+
+.mob-panel-part-prefix {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.mob-panel-part-prefix[hidden] {
+    display: none !important;
+}
+
+.mob-panel-part-suffix {
+    flex-shrink: 0;
+    white-space: nowrap;
+}
+
+.mob-panel-chevron {
+    flex-shrink: 0;
+    opacity: 0.85;
+    transition: transform 0.16s ease;
+}
+
+.mob-thumb-panel-btn.active .mob-panel-chevron,
+.vp-hud-mobile-panel.active .mob-panel-chevron {
+    transform: rotate(180deg);
+}
+
 .mob-slider-block {
     display: flex;
     flex-direction: column;
@@ -4734,12 +4836,12 @@ kbd {
     }
 
     .mob-thumb-icon {
-        width: 42px;
+        width: 38px;
         padding: 0;
     }
 
     .mob-thumb-play {
-        width: 52px;
+        width: 48px;
         padding: 0;
         background: var(--primary, #0F62FE);
         border-color: var(--primary, #0F62FE);
@@ -4750,7 +4852,17 @@ kbd {
     .mob-thumb-panel-btn {
         flex: 1 1 0;
         min-width: 0;
-        padding: 0 8px;
+        padding: 0 7px;
+        font-size: 12.5px;
+        gap: 4px;
+    }
+
+    .mob-thumb-part-btn {
+        flex: 1.35 1 0;
+    }
+
+    .mob-thumb-ctrl-btn {
+        flex: 0.95 1 0;
     }
 
     .mob-thumb-panel-btn.has-my-part {
@@ -4784,14 +4896,15 @@ kbd {
         transform: translateX(-50%);
         display: flex;
         align-items: center;
-        gap: 6px;
-        padding: 5px 7px;
+        gap: 5px;
+        padding: 5px 6px;
         border-radius: 16px;
         background: rgba(15, 23, 42, 0.88);
         backdrop-filter: blur(10px);
         box-shadow: 0 8px 24px rgba(15, 23, 42, 0.35);
         transition: opacity 0.35s ease;
-        max-width: calc(100vw - 12px);
+        width: max-content;
+        max-width: calc(100vw - 10px);
         box-sizing: border-box;
     }
 
@@ -4801,15 +4914,22 @@ kbd {
 
     body.viewport-fullscreen .vp-hud-btn {
         height: 44px;
-        padding: 0 10px;
+        padding: 0 9px;
         border-radius: 11px;
-        font-size: 13px;
+        font-size: 12.5px;
         font-weight: 700;
         white-space: nowrap;
         background: rgba(255, 255, 255, 0.14);
         border: 1px solid rgba(255, 255, 255, 0.22);
         color: #FFFFFF;
-        gap: 5px;
+        gap: 4px;
+        min-width: 0;
+        flex-shrink: 0;
+    }
+
+    body.viewport-fullscreen #viewportFloatingPartBtn {
+        flex: 0 1 auto;
+        max-width: 45vw;
     }
 
     body.viewport-fullscreen .vp-hud-play {
@@ -4830,8 +4950,39 @@ kbd {
         color: #FEF3C7;
     }
 
+    body.viewport-fullscreen .vp-hud-mobile-panel.active {
+        background: var(--primary, #0F62FE);
+        border-color: var(--primary, #0F62FE);
+        color: #FFFFFF;
+    }
+
     body.viewport-fullscreen .vp-hud-label {
         display: inline;
+    }
+
+    @media (max-width: 410px) {
+        .mob-thumb-panel-btn .mob-panel-lead-icon,
+        body.viewport-fullscreen .vp-hud-mobile-panel .mob-panel-lead-icon {
+            display: none;
+        }
+
+        .mobile-thumb-bar {
+            gap: 4px;
+            padding-left: 6px;
+            padding-right: 6px;
+        }
+
+        .mob-thumb-icon {
+            width: 35px;
+        }
+
+        .mob-thumb-part-btn {
+            flex: 1.5 1 0;
+        }
+
+        .mob-thumb-ctrl-btn {
+            flex: 0.88 1 0;
+        }
     }
 
     /* Larger welcome screen CTA buttons on mobile */

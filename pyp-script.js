@@ -9419,37 +9419,62 @@
         }
 
         const hlPart = Object.values(state.parts).find((p) => p && p.highlighted && !p.hidden) || null;
-        const partBtnLabelText = hlPart ? hlPart.name : 'Parts';
+        const partPrefixText = hlPart ? hlPart.name : '';
+        const partSuffixText = hlPart ? 'Controls' : 'Part Controls';
 
         const mobPrevBtn = document.getElementById('mobilePrevBarBtn');
         const mobNextBtn = document.getElementById('mobileNextBarBtn');
         const mobPartBtn = document.getElementById('mobilePartPanelBtn');
+        const mobPartPrefix = document.getElementById('mobilePartPanelPrefix');
         const mobPartLabel = document.getElementById('mobilePartPanelLabel');
         const mobCtrlBtn = document.getElementById('mobileControlsPanelBtn');
         const vpPartBtn = document.getElementById('viewportFloatingPartBtn');
+        const vpPartPrefix = document.getElementById('viewportFloatingPartPrefix');
         const vpPartLabel = document.getElementById('viewportFloatingPartLabel');
         const vpCtrlBtn = document.getElementById('viewportFloatingControlsBtn');
+
+        const isPartsSheetOpen = state.mobileActiveSheet === 'parts';
+        const isControlsSheetOpen = state.mobileActiveSheet === 'controls';
 
         if (mobPrevBtn) mobPrevBtn.disabled = !state.scoreLoaded;
         if (mobNextBtn) mobNextBtn.disabled = !state.scoreLoaded;
         if (mobPartBtn) {
             mobPartBtn.disabled = !state.scoreLoaded || Object.keys(state.parts).length === 0;
             mobPartBtn.classList.toggle('has-my-part', Boolean(hlPart));
-            mobPartBtn.classList.toggle('active', state.mobileActiveSheet === 'parts');
-            mobPartBtn.setAttribute('aria-expanded', String(state.mobileActiveSheet === 'parts'));
+            mobPartBtn.classList.toggle('active', isPartsSheetOpen);
+            mobPartBtn.setAttribute('aria-expanded', String(isPartsSheetOpen));
+            mobPartBtn.setAttribute('aria-label', hlPart ? `Open ${hlPart.name} part controls` : 'Open part controls');
         }
-        if (mobPartLabel) mobPartLabel.textContent = partBtnLabelText;
+        if (mobPartPrefix) {
+            mobPartPrefix.hidden = !hlPart;
+            mobPartPrefix.textContent = partPrefixText;
+        }
+        if (mobPartLabel) mobPartLabel.textContent = partSuffixText;
         if (mobCtrlBtn) {
-            mobCtrlBtn.classList.toggle('active', state.mobileActiveSheet === 'controls');
-            mobCtrlBtn.setAttribute('aria-expanded', String(state.mobileActiveSheet === 'controls'));
+            mobCtrlBtn.classList.toggle('active', isControlsSheetOpen);
+            mobCtrlBtn.setAttribute('aria-expanded', String(isControlsSheetOpen));
         }
         if (vpPartBtn) {
             vpPartBtn.hidden = !state.viewportFullscreen || !state.scoreLoaded;
             vpPartBtn.classList.toggle('has-my-part', Boolean(hlPart));
+            vpPartBtn.classList.toggle('active', isPartsSheetOpen);
+            vpPartBtn.setAttribute('aria-expanded', String(isPartsSheetOpen));
+            vpPartBtn.setAttribute('aria-label', hlPart ? `Open ${hlPart.name} part controls` : 'Open part controls');
         }
-        if (vpPartLabel) vpPartLabel.textContent = partBtnLabelText;
+        if (vpPartPrefix) {
+            vpPartPrefix.hidden = !hlPart;
+            vpPartPrefix.textContent = partPrefixText;
+        }
+        if (vpPartLabel) vpPartLabel.textContent = partSuffixText;
         if (vpCtrlBtn) {
             vpCtrlBtn.hidden = !state.viewportFullscreen || !state.scoreLoaded;
+            vpCtrlBtn.classList.toggle('active', isControlsSheetOpen);
+            vpCtrlBtn.setAttribute('aria-expanded', String(isControlsSheetOpen));
+        }
+        if (dom.viewportFloatingFsLabel) {
+            dom.viewportFloatingFsLabel.textContent = state.viewportFullscreen
+                ? (isMobileViewport() ? 'Exit' : 'Exit Full')
+                : 'Score Full';
         }
 
         const mobLoopBtn = document.getElementById('mobLoopBtn');
@@ -9608,7 +9633,7 @@
         const partList = Object.values(state.parts);
         body.innerHTML = '';
         if (!state.scoreLoaded || partList.length === 0) {
-            if (titleEl) titleEl.textContent = 'Parts';
+            if (titleEl) titleEl.textContent = 'Part Controls';
             const p = document.createElement('p');
             p.className = 'mob-part-hint';
             p.textContent = 'Load a score to control individual parts.';
@@ -9639,7 +9664,7 @@
         };
 
         if (showFocused) {
-            if (titleEl) titleEl.textContent = `${hlPart.name} — My Part`;
+            if (titleEl) titleEl.textContent = `${hlPart.name} — Part Controls`;
 
             const otherParts = partList.filter((p) => p.id !== hlPart.id);
             const card = document.createElement('div');
@@ -9649,6 +9674,67 @@
             head.className = 'mob-my-part-header';
             head.innerHTML = `<span class="mob-my-part-badge">★ ${hlPart.name}</span><span class="mob-my-part-tag">My Part</span>`;
             card.appendChild(head);
+
+            // Quick Part Switcher: lets users immediately switch to another part if they picked the wrong one
+            if (partList.length > 1) {
+                const switchBlock = document.createElement('div');
+                switchBlock.className = 'mob-part-switcher-block';
+
+                const switchHead = document.createElement('div');
+                switchHead.className = 'mob-part-switcher-header';
+                const useDropdown = partList.length > 10;
+                switchHead.innerHTML = `<span class="mob-part-switcher-title">Selected Part</span><span class="mob-part-switcher-hint">${useDropdown ? 'Choose part' : 'Tap to switch'}</span>`;
+                switchBlock.appendChild(switchHead);
+
+                const switchToPart = (targetPart) => {
+                    if (!targetPart || targetPart.id === hlPart.id) return;
+                    if (targetPart.hidden) {
+                        targetPart.hidden = false;
+                        reRenderScorePreservingState();
+                    }
+                    togglePartHighlight(targetPart.id);
+                };
+
+                if (!useDropdown) {
+                    const pillsWrap = document.createElement('div');
+                    pillsWrap.className = 'mob-part-switcher-pills';
+                    pillsWrap.setAttribute('role', 'radiogroup');
+                    pillsWrap.setAttribute('aria-label', 'Switch selected part');
+
+                    for (const p of partList) {
+                        const isCurrent = p.id === hlPart.id;
+                        const pill = document.createElement('button');
+                        pill.type = 'button';
+                        pill.className = `mob-part-switch-pill${isCurrent ? ' active' : ''}`;
+                        pill.setAttribute('role', 'radio');
+                        pill.setAttribute('aria-checked', String(isCurrent));
+                        pill.textContent = isCurrent
+                            ? `★ ${p.name}`
+                            : (p.hidden ? `${p.name} (Hidden)` : p.name);
+                        pill.addEventListener('click', () => switchToPart(p));
+                        pillsWrap.appendChild(pill);
+                    }
+                    switchBlock.appendChild(pillsWrap);
+                } else {
+                    const partSel = document.createElement('select');
+                    partSel.className = 'mob-big-select';
+                    partSel.setAttribute('aria-label', 'Switch selected part');
+                    for (const p of partList) {
+                        const opt = document.createElement('option');
+                        opt.value = p.id;
+                        opt.textContent = p.hidden ? `${p.name} (Hidden)` : p.name;
+                        if (p.id === hlPart.id) opt.selected = true;
+                        partSel.appendChild(opt);
+                    }
+                    partSel.addEventListener('change', () => {
+                        const chosen = state.parts[partSel.value];
+                        if (chosen) switchToPart(chosen);
+                    });
+                    switchBlock.appendChild(partSel);
+                }
+
+                card.appendChild(switchBlock);
+            }
 
             // Slider 1: My Part Volume
             const myVolBlock = document.createElement('div');
@@ -9754,7 +9840,7 @@
 
             const mp3Btn = document.createElement('button');
             mp3Btn.type = 'button';
-            const isThisExporting = Boolean(state.isExportingMp3 && state.mp3ExportPartId === hlPart.id);
+            const isThisExporting = Boolean(hlPart.isExportingMp3 || (state.isExportingMp3 && state.mp3ExportPartId === hlPart.id));
             mp3Btn.className = `mob-action-pill${isThisExporting ? ' active' : ''}`;
             mp3Btn.disabled = Boolean((state.isExportingMp3 && !isThisExporting) || state.isBatchExportingMp3);
             mp3Btn.textContent = isThisExporting ? (hlPart.mp3ProgressText || 'Rendering…') : 'Download MP3';
@@ -9762,7 +9848,7 @@
                 if (isThisExporting) {
                     openCancelMp3ConfirmModal(hlPart);
                 } else {
-                    exportPartToMp3(hlPart.id);
+                    exportHighlightedPartMp3(hlPart.id);
                 }
             });
 
@@ -9802,7 +9888,7 @@
         }
 
         // All Parts Mode
-        if (titleEl) titleEl.textContent = `All Parts (${partList.length})`;
+        if (titleEl) titleEl.textContent = hlPart ? `All Parts (${partList.length})` : `Part Controls (${partList.length})`;
 
         if (hlPart) {
             const backBtn = document.createElement('button');
@@ -9924,7 +10010,7 @@
             mp3Btn.className = 'mob-action-pill';
             mp3Btn.textContent = 'MP3';
             mp3Btn.disabled = Boolean(state.isExportingMp3 || state.isBatchExportingMp3);
-            mp3Btn.addEventListener('click', () => exportPartToMp3(part.id));
+            mp3Btn.addEventListener('click', () => exportHighlightedPartMp3(part.id));
 
             btnRow.appendChild(mBtn);
             btnRow.appendChild(sBtn);
@@ -11788,6 +11874,130 @@
     // CLICK-ON-SCORE TO SEEK (MUSESCORE STYLE)
     // ===========================================
 
+    /**
+     * Checks whether a viewport client point (clientX, clientY) lands inside the vertical and horizontal
+     * bounds of a rendered staff system (the staves section, excluding empty whitespace above or below).
+     * Returns system bounds in `#osmdScoreInner` local coordinates if inside a staff system, or `null` otherwise.
+     */
+    function findRenderedStaffSystemAtPoint(innerEl, clientX, clientY) {
+        if (!state.scoreLoaded || !state.osmd || !innerEl) return null;
+
+        const innerRect = innerEl.getBoundingClientRect();
+        const rawScaleX = (innerEl.offsetWidth > 0 && innerRect.width > 0) ? (innerRect.width / innerEl.offsetWidth) : 1;
+        const rawScaleY = (innerEl.offsetHeight > 0 && innerRect.height > 0) ? (innerRect.height / innerEl.offsetHeight) : 1;
+        const scaleX = (Number.isFinite(rawScaleX) && rawScaleX > 0.05) ? rawScaleX : 1;
+        const scaleY = (Number.isFinite(rawScaleY) && rawScaleY > 0.05) ? rawScaleY : 1;
+
+        const localX = (clientX - innerRect.left) / scaleX;
+        const localY = (clientY - innerRect.top) / scaleY;
+
+        const osmd = state.osmd;
+        const effZoom = getEffectiveOsmdZoom();
+        const getMapper = buildPageCoordinateMappers(innerEl, effZoom);
+        const fiveLineStaffUnits = (typeof osmd.EngravingRules?.StaffHeight === 'number' && osmd.EngravingRules.StaffHeight > 0)
+            ? osmd.EngravingRules.StaffHeight
+            : 4.0;
+
+        const pages = osmd.GraphicSheet?.MusicPages;
+        let checkedAnySystem = false;
+
+        if (Array.isArray(pages) && pages.length > 0) {
+            let sysCounter = 0;
+            for (let pIdx = 0; pIdx < pages.length; pIdx++) {
+                const page = pages[pIdx];
+                const systems = page?.MusicSystems;
+                if (!Array.isArray(systems) || systems.length === 0) continue;
+                const mapper = getMapper(pIdx);
+
+                for (let sIdx = 0; sIdx < systems.length; sIdx++) {
+                    const sys = systems[sIdx];
+                    const staffLines = sys?.StaffLines;
+                    if (!Array.isArray(staffLines) || staffLines.length === 0) continue;
+
+                    let minTop = Infinity;
+                    let maxBot = -Infinity;
+                    let minLeft = Infinity;
+                    let maxRight = -Infinity;
+                    let staffHeightSum = 0;
+                    let visibleStaffCount = 0;
+
+                    for (let k = 0; k < staffLines.length; k++) {
+                        const sl = staffLines[k];
+                        if (!sl) continue;
+                        const parentInst = sl.ParentStaff?.ParentInstrument;
+                        if (parentInst && parentInst.Visible === false) continue;
+                        const rect = measureStaffLineRect(sl, mapper, fiveLineStaffUnits);
+                        if (!rect) continue;
+
+                        if (rect.topLinePx < minTop) minTop = rect.topLinePx;
+                        if (rect.bottomLinePx > maxBot) maxBot = rect.bottomLinePx;
+                        if (rect.startXPx < minLeft) minLeft = rect.startXPx;
+                        if (rect.endXPx > maxRight) maxRight = rect.endXPx;
+                        staffHeightSum += rect.staffHeightPx;
+                        visibleStaffCount++;
+                    }
+
+                    if (visibleStaffCount === 0) continue;
+                    checkedAnySystem = true;
+
+                    const avgStaffH = staffHeightSum / visibleStaffCount;
+                    // Cover ledger lines & lyric baseline immediately attached to the top/bottom staff,
+                    // while rejecting taps/clicks in the blank white space above or below the staves.
+                    const padTop = Math.max(10, Math.min(28, avgStaffH * 0.45));
+                    const padBottom = Math.max(12, Math.min(34, avgStaffH * 0.55));
+                    const padHoriz = Math.max(10, Math.min(24, avgStaffH * 0.35));
+
+                    if (
+                        localX >= (minLeft - padHoriz) &&
+                        localX <= (maxRight + padHoriz) &&
+                        localY >= (minTop - padTop) &&
+                        localY <= (maxBot + padBottom)
+                    ) {
+                        return {
+                            systemIndex: sysCounter,
+                            pageIndex: pIdx,
+                            topPx: minTop,
+                            bottomPx: maxBot,
+                            leftPx: minLeft,
+                            rightPx: maxRight,
+                            localX,
+                            localY,
+                        };
+                    }
+                    sysCounter++;
+                }
+            }
+        }
+
+        if (checkedAnySystem) {
+            return null;
+        }
+
+        // Fallback if GraphicSheet.MusicPages is unavailable
+        for (let i = 0; i < state.cursorSteps.length; i++) {
+            const st = state.cursorSteps[i];
+            const endX = st.measureEndX ?? (st.x + 80);
+            if (
+                localX >= st.x - 18 &&
+                localX <= endX + 18 &&
+                localY >= st.y &&
+                localY <= st.y + st.height
+            ) {
+                return {
+                    systemIndex: 0,
+                    pageIndex: 0,
+                    topPx: st.y,
+                    bottomPx: st.y + st.height,
+                    leftPx: st.x,
+                    rightPx: endX,
+                    localX,
+                    localY,
+                };
+            }
+        }
+        return null;
+    }
+
     function handleScoreClick(event, options = {}) {
         if (!state.scoreLoaded || !state.cursorSteps.length) return;
         const { forceLoopPick = false } = options;
@@ -11804,12 +12014,21 @@
 
         const innerEl = box.querySelector('.osmd-score-inner') || box;
         const innerRect = innerEl.getBoundingClientRect();
-        const clickX = event.clientX - innerRect.left;
-        const clickY = event.clientY - innerRect.top;
+        const rawScaleX = (innerEl.offsetWidth > 0 && innerRect.width > 0) ? (innerRect.width / innerEl.offsetWidth) : 1;
+        const rawScaleY = (innerEl.offsetHeight > 0 && innerRect.height > 0) ? (innerRect.height / innerEl.offsetHeight) : 1;
+        const localScaleX = (Number.isFinite(rawScaleX) && rawScaleX > 0.05) ? rawScaleX : 1;
+        const localScaleY = (Number.isFinite(rawScaleY) && rawScaleY > 0.05) ? rawScaleY : 1;
+        const clickX = (event.clientX - innerRect.left) / localScaleX;
+        const clickY = (event.clientY - innerRect.top) / localScaleY;
 
         const clickedSvgGroup = typeof event.target?.closest === 'function'
             ? event.target.closest('g.vf-stavenote')
             : null;
+
+        // Ignore clicks/touches in the blank white space above or below the rendered staff system
+        if (!clickedSvgGroup && !findRenderedStaffSystemAtPoint(innerEl, event.clientX, event.clientY)) {
+            return;
+        }
 
         let bestStep = null;
         let clickedNote = null;
@@ -13212,7 +13431,9 @@
                     : 'Score Full Screen (V)';
             }
             if (dom.viewportFloatingFsLabel) {
-                dom.viewportFloatingFsLabel.textContent = active ? 'Exit Full' : 'Score Full';
+                dom.viewportFloatingFsLabel.textContent = active
+                    ? (isMobileViewport() ? 'Exit' : 'Exit Full')
+                    : 'Score Full';
             }
             syncMobileUI();
             syncMobileHudAutoFade();
@@ -13638,6 +13859,11 @@
                     longPressTimer = window.setTimeout(() => {
                         longPressTimer = null;
                         if (pinchActive || !pointerDownPos) return;
+                        const innerForCheck = box.querySelector('.osmd-score-inner') || box;
+                        const onStaveNote = typeof targetEl?.closest === 'function' && Boolean(targetEl.closest('g.vf-stavenote'));
+                        if (!onStaveNote && !findRenderedStaffSystemAtPoint(innerForCheck, startX, startY)) {
+                            return;
+                        }
                         longPressTriggered = true;
                         pointerDownPos = null;
                         try {
