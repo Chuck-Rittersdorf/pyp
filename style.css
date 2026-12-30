@@ -130,16 +130,15 @@ select {
 }
 
 .brand-lockup {
-    display: flex;
-    align-items: baseline;
-    gap: 7px;
+    display: inline-flex;
+    align-items: center;
     user-select: none;
     flex-shrink: 0;
     cursor: pointer;
-    padding: 4px 8px;
-    margin: -4px -8px;
-    border-radius: var(--radius-sm);
-    transition: background-color 0.15s ease, transform 0.08s ease;
+    padding: 2px 4px;
+    margin: -2px -4px;
+    border-radius: 9px;
+    transition: background-color 0.15s ease, transform 0.12s ease;
 }
 
 .brand-lockup:hover {
@@ -147,21 +146,66 @@ select {
 }
 
 .brand-lockup:active {
-    transform: scale(0.97);
+    transform: scale(0.96);
 }
 
+/* Minimalist All-CSS Typographic Staff-Clef Logo: pyp */
 .brand-badge {
-    font-size: 20px;
-    font-weight: 800;
-    letter-spacing: -0.03em;
-    color: var(--accent);
+    position: relative;
+    display: inline-flex;
+    align-items: baseline;
+    justify-content: center;
+    gap: 5px;
+    padding: 0 12px 3px;
+    font-family: Georgia, 'Palatino Linotype', 'Times New Roman', serif;
+    font-size: 27px;
+    font-weight: 700;
+    line-height: 0.95;
+    letter-spacing: 0;
+    text-transform: lowercase;
+    background: transparent;
+    border: none;
 }
 
-.brand-subtitle {
-    font-size: 11px;
-    font-style: italic;
-    color: var(--text-muted);
-    white-space: nowrap;
+/* Crisp 5-line musical staff behind the lowercase letters */
+.brand-badge::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 6px;
+    height: 17px;
+    background:
+        linear-gradient(to bottom,
+            rgba(15, 23, 42, 0.28) 0px, rgba(15, 23, 42, 0.28) 1px, transparent 1px, transparent 4px,
+            rgba(15, 23, 42, 0.28) 4px, rgba(15, 23, 42, 0.28) 5px, transparent 5px, transparent 8px,
+            rgba(15, 23, 42, 0.28) 8px, rgba(15, 23, 42, 0.28) 9px, transparent 9px, transparent 12px,
+            rgba(15, 23, 42, 0.28) 12px, rgba(15, 23, 42, 0.28) 13px, transparent 13px, transparent 16px,
+            rgba(15, 23, 42, 0.28) 16px, rgba(15, 23, 42, 0.28) 17px
+        );
+    pointer-events: none;
+    z-index: 0;
+    transition: opacity 0.16s ease;
+}
+
+.brand-letter {
+    position: relative;
+    z-index: 1;
+    display: inline-block;
+    color: #0F172A;
+    font-weight: 700;
+    transition: color 0.16s ease;
+}
+
+.brand-y {
+    color: #0288D1;
+}
+
+.brand-lockup:hover .brand-p1,
+.brand-lockup:hover .brand-p2,
+.mobile-home-btn:hover .brand-p1,
+.mobile-home-btn:hover .brand-p2 {
+    color: #0369A1;
 }
 
 .toolbar-divider {
@@ -4298,8 +4342,8 @@ kbd {
 
     .mobile-home-btn {
         min-width: 44px;
-        height: 44px;
-        padding: 0 8px;
+        height: 40px;
+        padding: 0 2px;
         border: none;
         border-radius: 10px;
         background: transparent;
@@ -4311,7 +4355,14 @@ kbd {
     }
 
     .mobile-home-btn .brand-badge {
-        font-size: 17px;
+        font-size: 25px;
+        gap: 4px;
+        padding: 0 10px 3px;
+    }
+
+    .mobile-home-btn .brand-badge::before {
+        top: 5px;
+        height: 17px;
     }
 
     .mobile-title-wrap {

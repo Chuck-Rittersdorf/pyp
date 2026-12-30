@@ -5,7 +5,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>PYP — Prepare Your Part</title>
-    <link rel="stylesheet" href="style.css?v=20261230i">
+    <link rel="stylesheet" href="style.css?v=20261230m">
 
     <script src="https://cdn.jsdelivr.net/npm/tone@15.1.22/build/Tone.min.js" defer></script>
     <script src="https://cdn.jsdelivr.net/npm/opensheetmusicdisplay@latest/build/opensheetmusicdisplay.min.js" defer></script>
@@ -22,9 +22,8 @@
     <!-- Top MuseScore-Style Toolbar -->
     <header class="top-toolbar" id="topToolbar">
         <div class="toolbar-group toolbar-left">
-            <div class="brand-lockup" id="brandHomeBtn" role="button" tabindex="0" title="Return to Home Screen (Reset App)" aria-label="Return to Home Screen">
-                <span class="brand-badge">PYP</span>
-                <span class="brand-subtitle">prepare your part</span>
+            <div class="brand-lockup" id="brandHomeBtn" role="button" tabindex="0" title="Return to Home Screen (Reset App)" aria-label="pyp — Return to Home Screen">
+                <span class="brand-badge" aria-hidden="true"><span class="brand-letter brand-p1">p</span><span class="brand-letter brand-y">y</span><span class="brand-letter brand-p2">p</span></span>
             </div>
 
             <div class="toolbar-divider"></div>
@@ -248,12 +247,12 @@
 
     <!-- Mobile Compact Top Bar (shown only on mobile viewports; desktop uses #topToolbar above) -->
     <div class="mobile-top-bar" id="mobileTopBar" aria-label="Mobile header">
-        <button type="button" class="mobile-home-btn" id="mobileHomeBtn" aria-label="Return to Home Screen">
-            <span class="brand-badge">PYP</span>
+        <button type="button" class="mobile-home-btn" id="mobileHomeBtn" aria-label="pyp — Return to Home Screen">
+            <span class="brand-badge" aria-hidden="true"><span class="brand-letter brand-p1">p</span><span class="brand-letter brand-y">y</span><span class="brand-letter brand-p2">p</span></span>
         </button>
 
         <div class="mobile-title-wrap" id="mobileIdleTitleWrap">
-            <span class="mobile-score-title" id="mobileScoreTitle">Prepare Your Part</span>
+            <span class="mobile-score-title" id="mobileScoreTitle"></span>
         </div>
 
         <!-- Upper Quick-Switchers: Loaded Score Picker + XML Bookmark Section Picker (shown when a score is loaded) -->
@@ -1104,9 +1103,9 @@
     <!-- Toast Notifications -->
     <div class="toast-container" id="toastContainer" aria-live="polite"></div>
 
-    <script src="Scores/scores-manifest.js?v=20261230i" defer></script>
-    <script src="ux_script.js?v=20261230i" defer></script>
-    <script src="pyp-script.js?v=20261230i" defer></script>
+    <script src="Scores/scores-manifest.js?v=20261230m" defer></script>
+    <script src="ux_script.js?v=20261230m" defer></script>
+    <script src="pyp-script.js?v=20261230m" defer></script>
 </body>
 
 </html>

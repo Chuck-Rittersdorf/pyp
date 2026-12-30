@@ -9833,7 +9833,7 @@
         const mobFsBanner = document.getElementById('mobileFullscreenBanner');
 
         if (mobTitle) {
-            mobTitle.textContent = state.scoreLoaded ? (state.scoreTitle || 'Score') : 'Prepare Your Part';
+            mobTitle.textContent = state.scoreLoaded ? (state.scoreTitle || 'Score') : '';
         }
         if (mobFsBtn) mobFsBtn.hidden = !state.scoreLoaded;
         if (mobOpenBtn) mobOpenBtn.hidden = Boolean(state.scoreLoaded);
