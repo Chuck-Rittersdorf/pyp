@@ -296,6 +296,8 @@
         mobileFsBannerDismissed: false,
         mobileShowAllParts: false,
         mobileActiveSheet: null,
+        mobileQuickNavOpen: false,
+        mobileQuickNavTab: 'files',
         mobileHudDimTimer: null,
         mobileOtherPartsVolume: CONFIG.HIGHLIGHT_OTHER_VOLUME,
 
@@ -662,6 +664,10 @@
         mobBmChips.forEach((chip, idx) => {
             chip.classList.toggle('active', idx === activeIdx);
         });
+        syncMobileQuickNavPills();
+        if (state.mobileQuickNavOpen && state.mobileQuickNavTab === 'sections') {
+            renderMobileQuickNavPopover();
+        }
     }
 
     function parseRawXmlPartMetadata(xmlContent) {
@@ -9050,7 +9056,293 @@
         return window.innerWidth <= 768 || (window.innerWidth <= 960 && window.innerHeight <= 500);
     }
 
+    function getMobileQuickNavScoreEntries() {
+        const entries = [];
+        const sel = dom.scoresFolderSelect;
+        if (sel && sel.options.length > 1) {
+            const selectedVal = sel.value || '';
+            Array.from(sel.options).forEach((opt) => {
+                if (!opt.value) return;
+                const parentGroup = opt.parentElement && opt.parentElement.tagName === 'OPTGROUP'
+                    ? (opt.parentElement.label || '')
+                    : '';
+                let isActive = selectedVal === opt.value;
+                if (!selectedVal && !isActive && state.scoreLoaded && state.scoreFileBaseName) {
+                    if (opt.value.startsWith(USER_PLAYLIST_PREFIX)) {
+                        const uid = opt.value.slice(USER_PLAYLIST_PREFIX.length);
+                        const uEntry = state.userPlaylistEntries.find((e) => e.id === uid);
+                        if (uEntry && stripScoreExtension(uEntry.fileName) === state.scoreFileBaseName) {
+                            isActive = true;
+                        }
+                    } else if (stripScoreExtension(opt.value) === state.scoreFileBaseName) {
+                        isActive = true;
+                    }
+                }
+                entries.push({
+                    value: opt.value,
+                    label: (opt.textContent || '').trim() || opt.value,
+                    group: parentGroup,
+                    isActive,
+                });
+            });
+        }
+        if (state.scoreLoaded && !entries.some((e) => e.isActive)) {
+            entries.unshift({
+                value: '__current__',
+                label: state.scoreTitle || 'Current Score',
+                group: '',
+                isActive: true,
+            });
+        }
+        return entries;
+    }
+
+    function syncMobileQuickNavPills() {
+        const idleWrap = document.getElementById('mobileIdleTitleWrap');
+        const topQuickNav = document.getElementById('mobileTopQuickNav');
+        const fsUpperBar = document.getElementById('mobileFsUpperBar');
+
+        const loaded = Boolean(state.scoreLoaded);
+        if (idleWrap) idleWrap.hidden = loaded;
+        if (topQuickNav) topQuickNav.hidden = !loaded;
+        if (fsUpperBar) fsUpperBar.hidden = !loaded || !state.viewportFullscreen;
+
+        if (!loaded) return;
+
+        const scoreEntries = getMobileQuickNavScoreEntries();
+        const realEntries = scoreEntries.filter((e) => e.value !== '__current__');
+        const activeScoreIdx = realEntries.findIndex((e) => e.isActive);
+        const showScoreCount = realEntries.length > 1;
+        const countText = showScoreCount
+            ? `${activeScoreIdx >= 0 ? activeScoreIdx + 1 : 1}/${realEntries.length}`
+            : '';
+
+        const fileTitle = state.scoreTitle || 'Score';
+        const topFileBtn = document.getElementById('mobileQuickFileBtn');
+        const topFileLbl = document.getElementById('mobileQuickFileLabel');
+        const topFileCnt = document.getElementById('mobileQuickFileCount');
+        const fsFileBtn = document.getElementById('mobileFsQuickFileBtn');
+        const fsFileLbl = document.getElementById('mobileFsQuickFileLabel');
+        const fsFileCnt = document.getElementById('mobileFsQuickFileCount');
+
+        if (topFileLbl) topFileLbl.textContent = fileTitle;
+        if (fsFileLbl) fsFileLbl.textContent = fileTitle;
+        if (topFileCnt) {
+            topFileCnt.hidden = !showScoreCount;
+            topFileCnt.textContent = countText;
+        }
+        if (fsFileCnt) {
+            fsFileCnt.hidden = !showScoreCount;
+            fsFileCnt.textContent = countText;
+        }
+
+        const isFilesOpen = Boolean(state.mobileQuickNavOpen && state.mobileQuickNavTab === 'files');
+        if (topFileBtn) {
+            topFileBtn.classList.toggle('active', isFilesOpen);
+            topFileBtn.setAttribute('aria-expanded', String(isFilesOpen));
+        }
+        if (fsFileBtn) {
+            fsFileBtn.classList.toggle('active', isFilesOpen);
+            fsFileBtn.setAttribute('aria-expanded', String(isFilesOpen));
+        }
+
+        const bms = Array.isArray(state.scoreBookmarks) ? state.scoreBookmarks : [];
+        const hasBms = bms.length > 0;
+        const activeBm = (hasBms && state.activeBookmarkIndex >= 0 && bms[state.activeBookmarkIndex])
+            ? bms[state.activeBookmarkIndex]
+            : null;
+        const secLabelText = activeBm ? activeBm.name : (bms[0]?.name || 'Sections');
+        const isSectionsOpen = Boolean(state.mobileQuickNavOpen && state.mobileQuickNavTab === 'sections');
+
+        const topSecBtn = document.getElementById('mobileQuickSectionBtn');
+        const topSecLbl = document.getElementById('mobileQuickSectionLabel');
+        const fsSecBtn = document.getElementById('mobileFsQuickSectionBtn');
+        const fsSecLbl = document.getElementById('mobileFsQuickSectionLabel');
+
+        if (topSecBtn) {
+            topSecBtn.hidden = !hasBms;
+            topSecBtn.classList.toggle('active', isSectionsOpen);
+            topSecBtn.setAttribute('aria-expanded', String(isSectionsOpen));
+        }
+        if (topSecLbl) topSecLbl.textContent = secLabelText;
+        if (fsSecBtn) {
+            fsSecBtn.hidden = !hasBms;
+            fsSecBtn.classList.toggle('active', isSectionsOpen);
+            fsSecBtn.setAttribute('aria-expanded', String(isSectionsOpen));
+        }
+        if (fsSecLbl) fsSecLbl.textContent = secLabelText;
+    }
+
+    function renderMobileQuickNavPopover() {
+        const pop = document.getElementById('mobileQuickNavPopover');
+        const tabFiles = document.getElementById('mobQnavTabFiles');
+        const tabSecs = document.getElementById('mobQnavTabSections');
+        const stepRow = document.getElementById('mobQnavStepRow');
+        const prevBtn = document.getElementById('mobQnavPrevBtn');
+        const nextBtn = document.getElementById('mobQnavNextBtn');
+        const listEl = document.getElementById('mobQnavList');
+        const filesFooter = document.getElementById('mobQnavFilesFooter');
+        if (!pop || !listEl) return;
+
+        const bms = Array.isArray(state.scoreBookmarks) ? state.scoreBookmarks : [];
+        const hasBms = bms.length > 0;
+        if (state.mobileQuickNavTab === 'sections' && !hasBms) {
+            state.mobileQuickNavTab = 'files';
+        }
+        const tab = state.mobileQuickNavTab;
+
+        const scoreEntries = getMobileQuickNavScoreEntries();
+        const realScores = scoreEntries.filter((e) => e.value !== '__current__');
+
+        if (tabFiles) {
+            tabFiles.textContent = realScores.length > 1 ? `Scores (${realScores.length})` : 'Scores';
+            tabFiles.classList.toggle('active', tab === 'files');
+        }
+        if (tabSecs) {
+            tabSecs.hidden = !hasBms;
+            tabSecs.textContent = `Sections (${bms.length})`;
+            tabSecs.classList.toggle('active', tab === 'sections');
+        }
+
+        listEl.innerHTML = '';
+
+        if (tab === 'files') {
+            if (filesFooter) filesFooter.hidden = false;
+            if (stepRow) stepRow.hidden = realScores.length < 2;
+            if (prevBtn) prevBtn.textContent = '◀ Prev Score';
+            if (nextBtn) nextBtn.textContent = 'Next Score ▶';
+
+            let lastGroup = null;
+            scoreEntries.forEach((entry) => {
+                if (entry.group && entry.group !== lastGroup) {
+                    lastGroup = entry.group;
+                    const grp = document.createElement('div');
+                    grp.className = 'mob-qnav-group-label';
+                    grp.textContent = entry.group;
+                    listEl.appendChild(grp);
+                }
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = `mob-qnav-item${entry.isActive ? ' active' : ''}`;
+                btn.setAttribute('role', 'option');
+                btn.setAttribute('aria-selected', String(Boolean(entry.isActive)));
+
+                const lbl = document.createElement('span');
+                lbl.className = 'mob-qnav-item-label';
+                lbl.textContent = entry.label;
+                btn.appendChild(lbl);
+
+                if (entry.isActive) {
+                    const meta = document.createElement('span');
+                    meta.className = 'mob-qnav-item-meta';
+                    meta.textContent = 'Playing';
+                    btn.appendChild(meta);
+                }
+
+                btn.addEventListener('click', () => {
+                    closeMobileQuickNav();
+                    if (entry.value !== '__current__' && !entry.isActive && dom.scoresFolderSelect) {
+                        dom.scoresFolderSelect.value = entry.value;
+                        dom.scoresFolderSelect.dispatchEvent(new Event('change'));
+                    }
+                });
+                listEl.appendChild(btn);
+            });
+        } else {
+            if (filesFooter) filesFooter.hidden = true;
+            if (stepRow) stepRow.hidden = bms.length < 2;
+            if (prevBtn) prevBtn.textContent = '◀ Prev Section';
+            if (nextBtn) nextBtn.textContent = 'Next Section ▶';
+
+            bms.forEach((bm, idx) => {
+                const isAct = idx === state.activeBookmarkIndex;
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = `mob-qnav-item${isAct ? ' active' : ''}`;
+                btn.setAttribute('role', 'option');
+                btn.setAttribute('aria-selected', String(isAct));
+
+                const lbl = document.createElement('span');
+                lbl.className = 'mob-qnav-item-label';
+                lbl.textContent = bm.name;
+                btn.appendChild(lbl);
+
+                const barMatch = state.barData.find((b) => b.measureIndex === bm.measureIndex);
+                const barNum = barMatch ? barMatch.barNumber : bm.measureNumber;
+                const meta = document.createElement('span');
+                meta.className = 'mob-qnav-item-meta';
+                meta.textContent = `m.${barNum}`;
+                btn.appendChild(meta);
+
+                btn.addEventListener('click', () => {
+                    jumpToScoreBookmark(bm);
+                    closeMobileQuickNav();
+                });
+                listEl.appendChild(btn);
+            });
+        }
+
+        requestAnimationFrame(() => {
+            const activeItem = listEl.querySelector('.mob-qnav-item.active');
+            if (activeItem && typeof activeItem.scrollIntoView === 'function') {
+                activeItem.scrollIntoView({ block: 'nearest' });
+            }
+        });
+    }
+
+    function openMobileQuickNav(tab = 'files') {
+        if (!state.scoreLoaded) return;
+        if (state.mobileQuickNavOpen && state.mobileQuickNavTab === tab) {
+            closeMobileQuickNav();
+            return;
+        }
+        if (state.mobileActiveSheet) {
+            const ctrlSheet = document.getElementById('mobileControlsSheet');
+            const partSheet = document.getElementById('mobilePartSheet');
+            state.mobileActiveSheet = null;
+            if (ctrlSheet) ctrlSheet.hidden = true;
+            if (partSheet) partSheet.hidden = true;
+        }
+        state.mobileQuickNavOpen = true;
+        state.mobileQuickNavTab = tab;
+        const pop = document.getElementById('mobileQuickNavPopover');
+        if (pop) pop.hidden = false;
+        wakeMobileHud();
+        renderMobileQuickNavPopover();
+        syncMobileUI();
+    }
+
+    function closeMobileQuickNav() {
+        if (!state.mobileQuickNavOpen) return;
+        state.mobileQuickNavOpen = false;
+        const pop = document.getElementById('mobileQuickNavPopover');
+        if (pop) pop.hidden = true;
+        syncMobileQuickNavPills();
+        syncMobileHudAutoFade();
+    }
+
+    function stepMobileQuickNav(delta) {
+        const dir = delta >= 0 ? 1 : -1;
+        if (state.mobileQuickNavTab === 'sections') {
+            const bms = Array.isArray(state.scoreBookmarks) ? state.scoreBookmarks : [];
+            if (bms.length === 0) return;
+            const cur = state.activeBookmarkIndex >= 0 ? state.activeBookmarkIndex : 0;
+            const nextIdx = (cur + dir + bms.length) % bms.length;
+            jumpToScoreBookmark(bms[nextIdx]);
+            closeMobileQuickNav();
+            return;
+        }
+        const realScores = getMobileQuickNavScoreEntries().filter((e) => e.value !== '__current__');
+        if (realScores.length < 2 || !dom.scoresFolderSelect) return;
+        const cur = Math.max(0, realScores.findIndex((e) => e.isActive));
+        const nextIdx = (cur + dir + realScores.length) % realScores.length;
+        closeMobileQuickNav();
+        dom.scoresFolderSelect.value = realScores[nextIdx].value;
+        dom.scoresFolderSelect.dispatchEvent(new Event('change'));
+    }
+
     function openMobileSheet(sheetKind) {
+        closeMobileQuickNav();
         const ctrlSheet = document.getElementById('mobileControlsSheet');
         const partSheet = document.getElementById('mobilePartSheet');
         if (state.mobileActiveSheet === sheetKind) {
@@ -9073,6 +9365,7 @@
         state.mobileActiveSheet = null;
         if (ctrlSheet) ctrlSheet.hidden = true;
         if (partSheet) partSheet.hidden = true;
+        closeMobileQuickNav();
         syncMobileUI();
         syncMobileHudAutoFade();
     }
@@ -9091,6 +9384,7 @@
             state.viewportFullscreen &&
             state.isPlaying &&
             !state.mobileActiveSheet &&
+            !state.mobileQuickNavOpen &&
             isMobileViewport()
         );
         if (!shouldDimSoon) {
@@ -9099,7 +9393,7 @@
         }
         state.mobileHudDimTimer = window.setTimeout(() => {
             state.mobileHudDimTimer = null;
-            if (state.viewportFullscreen && state.isPlaying && !state.mobileActiveSheet) {
+            if (state.viewportFullscreen && state.isPlaying && !state.mobileActiveSheet && !state.mobileQuickNavOpen) {
                 document.body.classList.add('mobile-hud-dimmed');
             }
         }, 2200);
@@ -9118,6 +9412,10 @@
         if (mobOpenBtn) mobOpenBtn.hidden = Boolean(state.scoreLoaded);
         if (mobFsBanner) {
             mobFsBanner.hidden = !state.scoreLoaded || Boolean(state.viewportFullscreen) || Boolean(state.mobileFsBannerDismissed);
+        }
+        syncMobileQuickNavPills();
+        if (state.mobileQuickNavOpen) {
+            renderMobileQuickNavPopover();
         }
 
         const hlPart = Object.values(state.parts).find((p) => p && p.highlighted && !p.hidden) || null;
@@ -13725,7 +14023,10 @@
                     break;
                 case 'Escape': {
                     const batchModal = document.getElementById('batchMp3Modal');
-                    if (state.mobileActiveSheet) {
+                    if (state.mobileQuickNavOpen) {
+                        e.preventDefault();
+                        closeMobileQuickNav();
+                    } else if (state.mobileActiveSheet) {
                         e.preventDefault();
                         closeMobileSheets();
                     } else if (batchModal && !batchModal.hidden && !state.isBatchExportingMp3) {
@@ -13777,7 +14078,7 @@
             } catch (_) { /* ignore */ }
         };
 
-        // Top Bar & Full Screen Encouragement Banner
+        // Top Bar, Upper Quick-Switchers & Full Screen Encouragement Banner
         bindClick('mobileHomeBtn', () => resetAppToHome());
         bindClick('mobileHeaderFsBtn', () => enterMobileFullScreen());
         bindClick('mobileHeaderOpenBtn', triggerSingleFilePicker);
@@ -13786,6 +14087,45 @@
             state.mobileFsBannerDismissed = true;
             syncMobileUI();
         });
+
+        // Upper Quick-Jump Pills (Normal Top Bar & Floating Full Screen Upper Bar)
+        bindClick('mobileQuickFileBtn', (e) => { e.stopPropagation(); openMobileQuickNav('files'); });
+        bindClick('mobileQuickSectionBtn', (e) => { e.stopPropagation(); openMobileQuickNav('sections'); });
+        bindClick('mobileFsQuickFileBtn', (e) => { e.stopPropagation(); openMobileQuickNav('files'); });
+        bindClick('mobileFsQuickSectionBtn', (e) => { e.stopPropagation(); openMobileQuickNav('sections'); });
+        const fsUpperBarEl = document.getElementById('mobileFsUpperBar');
+        if (fsUpperBarEl) {
+            fsUpperBarEl.addEventListener('pointerdown', () => wakeMobileHud());
+        }
+
+        // Upper Quick-Jump Dropdown Popover Controls
+        bindClick('closeMobileQuickNavBtn', () => closeMobileQuickNav());
+        bindClick('mobQnavTabFiles', () => {
+            state.mobileQuickNavTab = 'files';
+            renderMobileQuickNavPopover();
+            syncMobileQuickNavPills();
+        });
+        bindClick('mobQnavTabSections', () => {
+            state.mobileQuickNavTab = 'sections';
+            renderMobileQuickNavPopover();
+            syncMobileQuickNavPills();
+        });
+        bindClick('mobQnavPrevBtn', () => stepMobileQuickNav(-1));
+        bindClick('mobQnavNextBtn', () => stepMobileQuickNav(1));
+        bindClick('mobQnavOpenFileBtn', (e) => {
+            triggerSingleFilePicker(e);
+            window.setTimeout(() => closeMobileQuickNav(), 120);
+        });
+        bindClick('mobQnavOpenFolderBtn', (e) => {
+            triggerFolderPicker(e);
+            window.setTimeout(() => closeMobileQuickNav(), 120);
+        });
+        const qnavBackdrop = document.getElementById('mobileQuickNavPopover');
+        if (qnavBackdrop) {
+            qnavBackdrop.addEventListener('click', (e) => {
+                if (e.target === qnavBackdrop) closeMobileQuickNav();
+            });
+        }
 
         // Bottom Thumb Action Bar
         bindClick('mobilePrevBarBtn', () => stepBar(-1));
