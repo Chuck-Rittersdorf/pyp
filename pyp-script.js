@@ -256,6 +256,9 @@
         highlightedRestRuns: [],
         audioReadyPromise: null,
         auditionRestoreTimer: null,
+        auditionReleaseTimers: [],
+        activeAuditionSources: [],
+        auditionSequenceId: 0,
         activeAuditionPartId: null,
         baseScoreBpm: CONFIG.DEFAULT_BPM,
         activeBarBaseBpm: CONFIG.DEFAULT_BPM,
@@ -280,6 +283,7 @@
         // Playback state
         isPlaying: false,
         isLoadingAudio: false,
+        wakeLockSentinel: null,
         rafId: null,
         lastFrameTime: 0,
         pageScrollTargetY: null,
@@ -287,6 +291,13 @@
         isSliderDragging: false,
         wasPlayingBeforeDrag: false,
         isUserPanningScore: false,
+
+        // Mobile UI state (slide-up panels, Full Screen banner, auto-fade HUD, focused My Part view)
+        mobileFsBannerDismissed: false,
+        mobileShowAllParts: false,
+        mobileActiveSheet: null,
+        mobileHudDimTimer: null,
+        mobileOtherPartsVolume: CONFIG.HIGHLIGHT_OTHER_VOLUME,
 
         // Loop & Metronome
         loopEnabled: false,
@@ -621,6 +632,7 @@
         bar.hidden = false;
         state.activeBookmarkIndex = -1;
         updateActiveScoreBookmarkHighlight(state.currentTicks);
+        syncMobileUI();
     }
 
     function updateActiveScoreBookmarkHighlight(ticks) {
@@ -645,6 +657,10 @@
             btn.classList.toggle('active', isAct);
             if (isAct) btn.setAttribute('aria-current', 'true');
             else btn.removeAttribute('aria-current');
+        });
+        const mobBmChips = document.querySelectorAll('#mobBookmarksGrid .mob-bookmark-chip');
+        mobBmChips.forEach((chip, idx) => {
+            chip.classList.toggle('active', idx === activeIdx);
         });
     }
 
@@ -1344,6 +1360,88 @@
         }
     }
 
+    /**
+     * Immediately silences all ringing voices across both Tone.Sampler (Grand Piano / Harpsichord)
+     * and Tone.PolySynth (Smooth Wave / fallback synths) using a click-free 12ms fade-out so
+     * previous audition notes never bleed into or interfere with the next note.
+     */
+    function cutOffAllInstruments(time = Tone.now()) {
+        const fadeSec = 0.012;
+
+        // Silence any tracked Sampler audition sources (including ones currently in their natural release tail)
+        if (Array.isArray(state.activeAuditionSources) && state.activeAuditionSources.length > 0) {
+            const tracked = state.activeAuditionSources;
+            state.activeAuditionSources = [];
+            for (const src of tracked) {
+                if (!src) continue;
+                try { src.fadeOut = fadeSec; } catch (_) { /* ignore */ }
+                try { if (typeof src.cancelStop === 'function') src.cancelStop(); } catch (_) { /* ignore */ }
+                try { src.stop(time); } catch (_) { /* ignore */ }
+            }
+        }
+
+        for (const part of Object.values(state.parts)) {
+            const inst = part.instrument;
+            if (!inst) continue;
+
+            // Tone.Sampler: shorten fadeOut on every currently active ToneBufferSource before stopping
+            if (inst._activeSources && typeof inst._activeSources.forEach === 'function') {
+                try {
+                    inst._activeSources.forEach((sourceList) => {
+                        if (Array.isArray(sourceList)) {
+                            for (const src of sourceList) {
+                                if (!src) continue;
+                                try { src.fadeOut = fadeSec; } catch (_) { /* ignore */ }
+                                try { if (typeof src.cancelStop === 'function') src.cancelStop(); } catch (_) { /* ignore */ }
+                            }
+                        }
+                    });
+                } catch (_) { /* ignore */ }
+            }
+
+            // Tone.PolySynth: temporarily shorten envelope.release on active voices before releasing
+            const restoredEnvelopes = [];
+            if (Array.isArray(inst._activeVoices)) {
+                for (const av of inst._activeVoices) {
+                    const env = av?.voice?.envelope;
+                    if (env && typeof env.release === 'number') {
+                        restoredEnvelopes.push({ env, prevRelease: env.release });
+                        try { env.release = fadeSec; } catch (_) { /* ignore */ }
+                    }
+                }
+            }
+
+            if (typeof inst.releaseAll === 'function') {
+                try {
+                    inst.releaseAll(time);
+                } catch (_) {
+                    try { inst.releaseAll(); } catch (__) { /* ignore */ }
+                }
+            }
+
+            if (restoredEnvelopes.length > 0) {
+                window.setTimeout(() => {
+                    for (const item of restoredEnvelopes) {
+                        try { item.env.release = item.prevRelease; } catch (_) { /* ignore */ }
+                    }
+                }, 32);
+            }
+        }
+    }
+
+    function clearPendingAuditionTimers() {
+        if (state.auditionRestoreTimer) {
+            window.clearTimeout(state.auditionRestoreTimer);
+            state.auditionRestoreTimer = null;
+        }
+        if (Array.isArray(state.auditionReleaseTimers) && state.auditionReleaseTimers.length > 0) {
+            for (const tid of state.auditionReleaseTimers) {
+                window.clearTimeout(tid);
+            }
+            state.auditionReleaseTimers = [];
+        }
+    }
+
     function applyMasterVolume() {
         const gainVal = state.masterMuted ? 0 : masterVolumeToGain(state.masterVolume) * 0.85;
         if (state.masterGain) {
@@ -1360,6 +1458,7 @@
             if (mutedIcon) mutedIcon.hidden = !isSilent;
             dom.masterMuteBtn.classList.toggle('active', state.masterMuted);
         }
+        syncMobileUI();
     }
 
     function applyAllPartGains(immediate = false) {
@@ -1383,6 +1482,33 @@
             }
         }
         updateResetMixerVisibility();
+    }
+
+    // ===========================================
+    // SCREEN WAKE LOCK (KEEP MOBILE SCREEN AWAKE DURING PLAYBACK)
+    // ===========================================
+
+    async function requestScreenWakeLock() {
+        if (!navigator.wakeLock || typeof navigator.wakeLock.request !== 'function') return;
+        if (state.wakeLockSentinel && !state.wakeLockSentinel.released) return;
+        try {
+            const sentinel = await navigator.wakeLock.request('screen');
+            state.wakeLockSentinel = sentinel;
+            sentinel.addEventListener('release', () => {
+                if (state.wakeLockSentinel === sentinel) {
+                    state.wakeLockSentinel = null;
+                }
+            });
+        } catch (_) { /* ignore when disallowed or unsupported */ }
+    }
+
+    async function releaseScreenWakeLock() {
+        const sentinel = state.wakeLockSentinel;
+        state.wakeLockSentinel = null;
+        if (!sentinel) return;
+        try {
+            await sentinel.release();
+        } catch (_) { /* ignore */ }
     }
 
     // ===========================================
@@ -1727,6 +1853,7 @@
         document.addEventListener('visibilitychange', () => {
             if (!document.hidden && state.isPlaying) {
                 keepAudioContextAlive(false);
+                requestScreenWakeLock();
                 // Re-anchor frame timer and snap visual cursor/camera to live transport position upon returning to tab
                 state.lastFrameTime = performance.now();
                 const audibleTicks = getAudibleTransportTicks();
@@ -1877,25 +2004,29 @@
         }
     }
 
-    async function auditionNotesList(noteItems) {
+    async function auditionNotesList(noteItems, { maxDurationWhole = null } = {}) {
         const items = Array.isArray(noteItems) ? noteItems.filter(Boolean) : (noteItems ? [noteItems] : []);
         if (!items.length || state.isPlaying) return;
 
-        const ready = await ensureAudioReady();
-        if (!ready || state.isPlaying) return;
-
-        if (state.auditionRestoreTimer) {
-            window.clearTimeout(state.auditionRestoreTimer);
-            state.auditionRestoreTimer = null;
+        const seq = ++state.auditionSequenceId;
+        clearPendingAuditionTimers();
+        if (state.audioInitialized) {
+            cutOffAllInstruments(Tone.now());
         }
-        releaseAllInstruments();
+
+        const ready = await ensureAudioReady();
+        if (!ready || state.isPlaying || seq !== state.auditionSequenceId) return;
+
+        clearPendingAuditionTimers();
+        const now = Tone.now();
+        cutOffAllInstruments(now);
 
         const isSinglePart = new Set(items.map((n) => n.partId)).size === 1;
-        const bar = getBarObjAtTicks(items[0].ticks);
-        const baseBpm = bar ? bar.bpm : state.activeBarBaseBpm;
+        const baseBpm = getBaseBpmAtTicks(items[0].ticks);
         const liveBpm = Math.max(10, baseBpm * (state.tempoPercent / 100));
         const secPerWhole = (60 / liveBpm) * 4;
-        const now = Tone.now();
+        // Start slightly after the 12ms cutoff fade so previous and next voices never overlap
+        const attackTime = now + 0.015;
         let maxDurationSec = 0.14;
 
         for (const noteItem of items) {
@@ -1905,19 +2036,52 @@
             // Ensure a targeted single part is audible even if the user muted it in the mixer
             if (isSinglePart && part.gainNode && part.gainNode.gain.value < 0.15) {
                 const auditionGain = Math.max(0.8, volumePercentToGain(part.volume || CONFIG.DEFAULT_PART_VOLUME));
-                part.gainNode.gain.setValueAtTime(auditionGain, now);
+                part.gainNode.gain.setValueAtTime(auditionGain, attackTime);
             }
 
             const freqHz = state.concertPitchHz * Math.pow(2, (noteItem.midi - 69) / 12);
             const def = INSTRUMENT_CATALOG[part.patchId] || INSTRUMENT_CATALOG.piano;
             const durFactor = def.durationFactor ?? 0.95;
-            const durationSec = Math.max(0.14, Math.min(4.0, (noteItem.durationWhole || 0.25) * secPerWhole * durFactor));
+            const rawDurWhole = noteItem.durationWhole || 0.25;
+            const cappedDurWhole = (typeof maxDurationWhole === 'number' && maxDurationWhole > 0)
+                ? Math.min(rawDurWhole, maxDurationWhole)
+                : rawDurWhole;
+            const durationSec = Math.max(0.14, Math.min(4.0, cappedDurWhole * secPerWhole * durFactor));
             if (durationSec > maxDurationSec) {
                 maxDurationSec = durationSec;
             }
 
             try {
-                part.instrument.triggerAttackRelease(freqHz, durationSec, now, 0.85);
+                // Use triggerAttack + cancellable release timer instead of triggerAttackRelease so
+                // Tone.Sampler keeps active sources tracked in _activeSources and cutOffAllInstruments()
+                // can cleanly silence them immediately when cycling notes with Shift+Left/Right.
+                if (typeof part.instrument.triggerAttack === 'function' && typeof part.instrument.triggerRelease === 'function') {
+                    part.instrument.triggerAttack(freqHz, attackTime, 0.85);
+                    // Track newly created Tone.Sampler ToneBufferSource(s) so cutOffAllInstruments()
+                    // can silence them in 12ms even if they already entered their natural release tail
+                    if (part.instrument._activeSources && typeof part.instrument._activeSources.forEach === 'function') {
+                        try {
+                            part.instrument._activeSources.forEach((sourceList) => {
+                                if (Array.isArray(sourceList)) {
+                                    for (const src of sourceList) {
+                                        if (src && !state.activeAuditionSources.includes(src)) {
+                                            state.activeAuditionSources.push(src);
+                                        }
+                                    }
+                                }
+                            });
+                        } catch (_) { /* ignore */ }
+                    }
+                    const releaseTid = window.setTimeout(() => {
+                        if (seq !== state.auditionSequenceId || state.isPlaying) return;
+                        try {
+                            part.instrument.triggerRelease(freqHz, Tone.now());
+                        } catch (_) { /* ignore */ }
+                    }, Math.round((durationSec + 0.015) * 1000));
+                    state.auditionReleaseTimers.push(releaseTid);
+                } else {
+                    part.instrument.triggerAttackRelease(freqHz, durationSec, attackTime, 0.85);
+                }
             } catch (err) {
                 console.warn('[PYP] Audition note trigger error:', err);
             }
@@ -1925,15 +2089,16 @@
 
         state.auditionRestoreTimer = window.setTimeout(() => {
             state.auditionRestoreTimer = null;
-            if (!state.isPlaying) {
+            if (!state.isPlaying && seq === state.auditionSequenceId) {
                 applyAllPartGains(false);
             }
-        }, Math.round(maxDurationSec * 1000) + 60);
+        }, Math.round((maxDurationSec + 0.015) * 1000) + 60);
     }
 
     async function auditionClickedNote(noteItem) {
         if (!noteItem) return;
-        await auditionNotesList([noteItem]);
+        // Mouse-clicked notes should never sound longer than a quarter note (0.25 whole notes)
+        await auditionNotesList([noteItem], { maxDurationWhole: 0.25 });
     }
 
     // ===========================================
@@ -3371,6 +3536,7 @@
             dom.repeatCountSelect.disabled = !isOn;
             dom.repeatCountSelect.value = String(Math.max(2, Math.min(8, state.repeatPlayCount || 2)));
         }
+        syncMobileUI();
     }
 
     /**
@@ -4292,6 +4458,7 @@
             Tone.Transport.stop();
         }
         releaseOsAudioFocus();
+        releaseScreenWakeLock();
         const inner = dom.scoreDisplayArea ? dom.scoreDisplayArea.querySelector('.osmd-score-inner') : null;
         if (inner) inner.style.transform = '';
         releaseAllInstruments();
@@ -4303,14 +4470,12 @@
     }
 
     function jumpTransportWhilePlaying(targetTicks, { glideCamera = false } = {}) {
-        if (state.auditionRestoreTimer) {
-            window.clearTimeout(state.auditionRestoreTimer);
-            state.auditionRestoreTimer = null;
-        }
+        state.auditionSequenceId++;
+        clearPendingAuditionTimers();
 
         // 1. Pause transport & silence ringing notes immediately
         Tone.Transport.pause();
-        releaseAllInstruments();
+        cutOffAllInstruments(Tone.now());
         clearAllNoteHighlights();
 
         const targetBaseBpm = getBaseBpmAtTicks(targetTicks);
@@ -4361,15 +4526,14 @@
         const ready = await ensureAudioReady();
         if (!ready) return;
 
-        // Claim OS Media Audio Focus immediately so background Podcasts, YouTube tabs, or Spotify pause
+        // Claim OS Media Audio Focus & keep mobile screen awake during playback
         claimOsAudioFocus();
+        requestScreenWakeLock();
         await keepAudioContextAlive(false);
 
-        if (state.auditionRestoreTimer) {
-            window.clearTimeout(state.auditionRestoreTimer);
-            state.auditionRestoreTimer = null;
-        }
-        releaseAllInstruments();
+        state.auditionSequenceId++;
+        clearPendingAuditionTimers();
+        cutOffAllInstruments(Tone.now());
         applyAllPartGains(true);
 
         // Determine starting tick
@@ -4437,6 +4601,7 @@
             Tone.Transport.pause();
         }
         releaseOsAudioFocus();
+        releaseScreenWakeLock();
 
         const inner = dom.scoreDisplayArea ? dom.scoreDisplayArea.querySelector('.osmd-score-inner') : null;
         if (inner) inner.style.transform = '';
@@ -4671,6 +4836,18 @@
             setElHidden(fPlay, state.isPlaying);
             setElHidden(fPause, !state.isPlaying);
         }
+
+        // Sync mobile bottom thumb bar Play/Pause button & Full Screen HUD auto-fade
+        const mobPlayBtn = document.getElementById('mobilePlayPauseBtn');
+        if (mobPlayBtn) {
+            mobPlayBtn.disabled = btn.disabled;
+            mobPlayBtn.classList.toggle('playing', Boolean(state.isPlaying && !isBusyLoading));
+            const mPlay = mobPlayBtn.querySelector('.icon-play');
+            const mPause = mobPlayBtn.querySelector('.icon-pause');
+            setElHidden(mPlay, state.isPlaying);
+            setElHidden(mPause, !state.isPlaying);
+        }
+        syncMobileHudAutoFade();
     }
 
     function setScoreControlsEnabled(enabled) {
@@ -4690,21 +4867,25 @@
         if (dom.viewportFloatingHud) {
             dom.viewportFloatingHud.hidden = !enabled && !state.viewportFullscreen;
         }
+        document.body.classList.toggle('has-score-loaded', Boolean(enabled && state.scoreLoaded));
         syncRepeatControlsUI();
         updatePlayPauseButtonUI();
+        syncMobileUI();
     }
 
     function updateScoreTitleUI() {
-        if (!dom.scoreTitleText || !dom.scoreTitleChip) return;
-        if (state.scoreLoaded) {
-            dom.scoreTitleText.textContent = state.scoreTitle;
-            dom.scoreTitleChip.title = state.scoreTitle;
-            dom.scoreTitleChip.classList.add('loaded');
-        } else {
-            dom.scoreTitleText.textContent = 'No score loaded';
-            dom.scoreTitleChip.title = 'No score loaded';
-            dom.scoreTitleChip.classList.remove('loaded');
+        if (dom.scoreTitleText && dom.scoreTitleChip) {
+            if (state.scoreLoaded) {
+                dom.scoreTitleText.textContent = state.scoreTitle;
+                dom.scoreTitleChip.title = state.scoreTitle;
+                dom.scoreTitleChip.classList.add('loaded');
+            } else {
+                dom.scoreTitleText.textContent = 'No score loaded';
+                dom.scoreTitleChip.title = 'No score loaded';
+                dom.scoreTitleChip.classList.remove('loaded');
+            }
         }
+        syncMobileUI();
     }
 
     function updateTempoReadoutUI() {
@@ -4715,6 +4896,7 @@
         if (dom.melismaTrainerBtn && state.melismaTrainerEnabled) {
             dom.melismaTrainerBtn.textContent = `Trainer ${state.tempoPercent}%`;
         }
+        syncMobileUI();
     }
 
     function applyTempoPercent(pct) {
@@ -4863,6 +5045,7 @@
         updateStaffBarNumberLoopMarkers();
         renderSavedSectionsUI();
         syncActiveLoopBannerUI();
+        syncMobileUI();
     }
 
     function syncActiveLoopBannerUI() {
@@ -6548,14 +6731,20 @@
 
         const willHighlight = !part.highlighted;
         state.activeAuditionPartId = willHighlight ? part.id : null;
+        if (willHighlight) {
+            state.mobileShowAllParts = false;
+            state.mobileOtherPartsVolume = CONFIG.HIGHLIGHT_OTHER_VOLUME;
+        }
         for (const p of Object.values(state.parts)) {
             if (willHighlight) {
                 if (p.id === part.id) {
                     p.highlighted = true;
+                    p.centered = true; // Always center the selected part on screen (mobile & desktop)
                     p.muted = false;
                     p.volume = CONFIG.HIGHLIGHT_MAIN_VOLUME;
                 } else {
                     p.highlighted = false;
+                    p.centered = false;
                     p.soloed = false;
                     const isKb = Boolean(
                         p.isKeyboard ||
@@ -6566,17 +6755,20 @@
                 }
             } else {
                 p.highlighted = false;
+                p.centered = false;
                 p.volume = CONFIG.DEFAULT_PART_VOLUME;
             }
         }
         renderPartMixerUI();
         renderStaffHighlights();
+        updateCenteredStaffBands(true);
         renderStaffStartPartPointers();
         renderMultiRestSkipPointers();
         refreshActiveNoteHighlightColors();
         applyAllPartGains(false);
+        syncMobileUI();
         if (willHighlight) {
-            toast(`Highlighted ${part.name} (${CONFIG.HIGHLIGHT_MAIN_VOLUME}% volume, other parts ${CONFIG.HIGHLIGHT_OTHER_VOLUME}%, keyboard ${CONFIG.HIGHLIGHT_KEYBOARD_VOLUME}%)`);
+            toast(`Selected & centered ${part.name} (${CONFIG.HIGHLIGHT_MAIN_VOLUME}% volume, other parts ${CONFIG.HIGHLIGHT_OTHER_VOLUME}%, keyboard ${CONFIG.HIGHLIGHT_KEYBOARD_VOLUME}%)`);
         }
     }
 
@@ -7562,6 +7754,7 @@
         dom.batchMp3ExportBtn.title = count > 0
             ? `Generate and download MP3 files for all ${count} loaded ${count === 1 ? 'score' : 'scores'}`
             : 'Load a score or folder first to batch-export MP3 files';
+        syncMobileUI();
     }
 
     async function loadContentForBatchEntry(item) {
@@ -8552,6 +8745,7 @@
             state.soundPreset = 'custom';
             dom.soundSelect.value = 'custom';
         }
+        syncMobileUI();
     }
 
     function buildPartInstrumentSelect(part) {
@@ -8811,6 +9005,617 @@
 
         wrapper.appendChild(frag);
         updateResetMixerVisibility();
+        renderMobilePartSheetUI();
+        syncMobileUI();
+    }
+
+    // ===========================================
+    // MOBILE UI PANELS, FOCUSED "MY PART" SHEET & AUTO-FADE HUD
+    // ===========================================
+
+    function isMobileViewport() {
+        return window.innerWidth <= 768 || (window.innerWidth <= 960 && window.innerHeight <= 500);
+    }
+
+    function openMobileSheet(sheetKind) {
+        const ctrlSheet = document.getElementById('mobileControlsSheet');
+        const partSheet = document.getElementById('mobilePartSheet');
+        if (state.mobileActiveSheet === sheetKind) {
+            closeMobileSheets();
+            return;
+        }
+        state.mobileActiveSheet = sheetKind;
+        if (ctrlSheet) ctrlSheet.hidden = sheetKind !== 'controls';
+        if (partSheet) partSheet.hidden = sheetKind !== 'parts';
+        if (sheetKind === 'parts') {
+            renderMobilePartSheetUI();
+        }
+        syncMobileUI();
+        syncMobileHudAutoFade();
+    }
+
+    function closeMobileSheets() {
+        const ctrlSheet = document.getElementById('mobileControlsSheet');
+        const partSheet = document.getElementById('mobilePartSheet');
+        state.mobileActiveSheet = null;
+        if (ctrlSheet) ctrlSheet.hidden = true;
+        if (partSheet) partSheet.hidden = true;
+        syncMobileUI();
+        syncMobileHudAutoFade();
+    }
+
+    function wakeMobileHud() {
+        document.body.classList.remove('mobile-hud-dimmed');
+        syncMobileHudAutoFade();
+    }
+
+    function syncMobileHudAutoFade() {
+        if (state.mobileHudDimTimer) {
+            window.clearTimeout(state.mobileHudDimTimer);
+            state.mobileHudDimTimer = null;
+        }
+        const shouldDimSoon = Boolean(
+            state.viewportFullscreen &&
+            state.isPlaying &&
+            !state.mobileActiveSheet &&
+            isMobileViewport()
+        );
+        if (!shouldDimSoon) {
+            document.body.classList.remove('mobile-hud-dimmed');
+            return;
+        }
+        state.mobileHudDimTimer = window.setTimeout(() => {
+            state.mobileHudDimTimer = null;
+            if (state.viewportFullscreen && state.isPlaying && !state.mobileActiveSheet) {
+                document.body.classList.add('mobile-hud-dimmed');
+            }
+        }, 2200);
+    }
+
+    function syncMobileUI() {
+        const mobTitle = document.getElementById('mobileScoreTitle');
+        const mobFsBtn = document.getElementById('mobileHeaderFsBtn');
+        const mobOpenBtn = document.getElementById('mobileHeaderOpenBtn');
+        const mobFsBanner = document.getElementById('mobileFullscreenBanner');
+
+        if (mobTitle) {
+            mobTitle.textContent = state.scoreLoaded ? (state.scoreTitle || 'Score') : 'Prepare Your Part';
+        }
+        if (mobFsBtn) mobFsBtn.hidden = !state.scoreLoaded;
+        if (mobOpenBtn) mobOpenBtn.hidden = Boolean(state.scoreLoaded);
+        if (mobFsBanner) {
+            mobFsBanner.hidden = !state.scoreLoaded || Boolean(state.viewportFullscreen) || Boolean(state.mobileFsBannerDismissed);
+        }
+
+        const hlPart = Object.values(state.parts).find((p) => p && p.highlighted && !p.hidden) || null;
+        const partBtnLabelText = hlPart ? hlPart.name : 'Parts';
+
+        const mobPrevBtn = document.getElementById('mobilePrevBarBtn');
+        const mobNextBtn = document.getElementById('mobileNextBarBtn');
+        const mobPartBtn = document.getElementById('mobilePartPanelBtn');
+        const mobPartLabel = document.getElementById('mobilePartPanelLabel');
+        const mobCtrlBtn = document.getElementById('mobileControlsPanelBtn');
+        const vpPartBtn = document.getElementById('viewportFloatingPartBtn');
+        const vpPartLabel = document.getElementById('viewportFloatingPartLabel');
+        const vpCtrlBtn = document.getElementById('viewportFloatingControlsBtn');
+
+        if (mobPrevBtn) mobPrevBtn.disabled = !state.scoreLoaded;
+        if (mobNextBtn) mobNextBtn.disabled = !state.scoreLoaded;
+        if (mobPartBtn) {
+            mobPartBtn.disabled = !state.scoreLoaded || Object.keys(state.parts).length === 0;
+            mobPartBtn.classList.toggle('has-my-part', Boolean(hlPart));
+            mobPartBtn.classList.toggle('active', state.mobileActiveSheet === 'parts');
+            mobPartBtn.setAttribute('aria-expanded', String(state.mobileActiveSheet === 'parts'));
+        }
+        if (mobPartLabel) mobPartLabel.textContent = partBtnLabelText;
+        if (mobCtrlBtn) {
+            mobCtrlBtn.classList.toggle('active', state.mobileActiveSheet === 'controls');
+            mobCtrlBtn.setAttribute('aria-expanded', String(state.mobileActiveSheet === 'controls'));
+        }
+        if (vpPartBtn) {
+            vpPartBtn.hidden = !state.viewportFullscreen || !state.scoreLoaded;
+            vpPartBtn.classList.toggle('has-my-part', Boolean(hlPart));
+        }
+        if (vpPartLabel) vpPartLabel.textContent = partBtnLabelText;
+        if (vpCtrlBtn) {
+            vpCtrlBtn.hidden = !state.viewportFullscreen || !state.scoreLoaded;
+        }
+
+        const mobLoopBtn = document.getElementById('mobLoopBtn');
+        const mobLoopBox = document.getElementById('mobLoopBox');
+        const mobLoopStart = document.getElementById('mobLoopStartInput');
+        const mobLoopEnd = document.getElementById('mobLoopEndInput');
+        const mobMelismaBtn = document.getElementById('mobMelismaBtn');
+        const mobAutoSkipBtn = document.getElementById('mobAutoSkipBtn');
+        const mobMetroBtn = document.getElementById('mobMetroBtn');
+        const mobRewindBtn = document.getElementById('mobRewindBtn');
+        const mobRepeatWrap = document.getElementById('mobRepeatWrap');
+        const mobRepeatBtn = document.getElementById('mobRepeatBtn');
+        const mobRepeatCount = document.getElementById('mobRepeatCountSelect');
+
+        if (mobLoopBtn) {
+            mobLoopBtn.disabled = !state.scoreLoaded;
+            mobLoopBtn.classList.toggle('active', Boolean(state.loopEnabled));
+            mobLoopBtn.setAttribute('aria-pressed', String(Boolean(state.loopEnabled)));
+        }
+        if (mobLoopBox) mobLoopBox.hidden = !state.loopEnabled;
+        const maxBars = Math.max(1, getWrittenBarCount());
+        if (mobLoopStart) {
+            mobLoopStart.max = String(maxBars);
+            if (document.activeElement !== mobLoopStart) mobLoopStart.value = String(state.loopStartBar);
+        }
+        if (mobLoopEnd) {
+            mobLoopEnd.max = String(maxBars);
+            if (document.activeElement !== mobLoopEnd) mobLoopEnd.value = String(state.loopEndBar);
+        }
+        if (mobMelismaBtn) {
+            mobMelismaBtn.classList.toggle('active', Boolean(state.melismaTrainerEnabled));
+            mobMelismaBtn.setAttribute('aria-pressed', String(Boolean(state.melismaTrainerEnabled)));
+            mobMelismaBtn.textContent = state.melismaTrainerEnabled ? `Trainer ${state.tempoPercent}%` : '50→110%';
+        }
+        if (mobAutoSkipBtn) {
+            mobAutoSkipBtn.disabled = !state.scoreLoaded;
+            mobAutoSkipBtn.classList.toggle('active', Boolean(state.autoSkipRestsEnabled));
+            mobAutoSkipBtn.setAttribute('aria-pressed', String(Boolean(state.autoSkipRestsEnabled)));
+        }
+        if (mobMetroBtn) {
+            mobMetroBtn.classList.toggle('active', Boolean(state.metronomeEnabled));
+            mobMetroBtn.setAttribute('aria-pressed', String(Boolean(state.metronomeEnabled)));
+        }
+        if (mobRewindBtn) mobRewindBtn.disabled = !state.scoreLoaded;
+        if (mobRepeatWrap) mobRepeatWrap.hidden = !state.scoreLoaded || !state.scoreHasRepeats;
+        if (mobRepeatBtn) {
+            mobRepeatBtn.classList.toggle('active', Boolean(state.repeatsEnabled));
+            mobRepeatBtn.setAttribute('aria-pressed', String(Boolean(state.repeatsEnabled)));
+            mobRepeatBtn.textContent = state.repeatsEnabled ? `Repeats ON (${state.repeatPlayCount}×)` : 'Repeats OFF';
+        }
+        if (mobRepeatCount) {
+            mobRepeatCount.hidden = !state.repeatsEnabled;
+            mobRepeatCount.value = String(state.repeatPlayCount || 2);
+        }
+
+        const mobTempoSlider = document.getElementById('mobTempoSlider');
+        const mobTempoReadout = document.getElementById('mobTempoReadout');
+        if (mobTempoSlider) mobTempoSlider.value = String(state.tempoPercent);
+        if (mobTempoReadout) mobTempoReadout.textContent = `${state.tempoPercent}% (${Math.round(getEffectiveBpm())} BPM)`;
+
+        const mobMasterVolSlider = document.getElementById('mobMasterVolSlider');
+        const mobMasterVolReadout = document.getElementById('mobMasterVolReadout');
+        const mobMasterMuteBtn = document.getElementById('mobMasterMuteBtn');
+        if (mobMasterVolSlider) mobMasterVolSlider.value = String(state.masterVolume);
+        if (mobMasterVolReadout) mobMasterVolReadout.textContent = state.masterMuted ? 'Muted' : `${state.masterVolume}%`;
+        if (mobMasterMuteBtn) {
+            mobMasterMuteBtn.classList.toggle('mob-danger-active', Boolean(state.masterMuted));
+            mobMasterMuteBtn.setAttribute('aria-pressed', String(Boolean(state.masterMuted)));
+            mobMasterMuteBtn.textContent = state.masterMuted ? 'Unmute' : 'Mute';
+        }
+
+        const mobViewCont = document.getElementById('mobViewContBtn');
+        const mobViewPage = document.getElementById('mobViewPageBtn');
+        if (mobViewCont) mobViewCont.classList.toggle('active', Boolean(state.continuousScrollMode));
+        if (mobViewPage) mobViewPage.classList.toggle('active', !state.continuousScrollMode);
+
+        const mobPitch440 = document.getElementById('mobPitch440Btn');
+        const mobPitch415 = document.getElementById('mobPitch415Btn');
+        if (mobPitch440) mobPitch440.classList.toggle('active', state.concertPitchHz === CONFIG.DEFAULT_PITCH_HZ);
+        if (mobPitch415) mobPitch415.classList.toggle('active', state.concertPitchHz === CONFIG.BAROQUE_PITCH_HZ);
+
+        const mobZoomReset = document.getElementById('mobZoomResetBtn');
+        const mobZoomOut = document.getElementById('mobZoomOutBtn');
+        const mobZoomIn = document.getElementById('mobZoomInBtn');
+        if (mobZoomReset) {
+            mobZoomReset.textContent = `${Math.round(state.zoom * 100)}%`;
+            mobZoomReset.disabled = !state.scoreLoaded;
+        }
+        if (mobZoomOut) mobZoomOut.disabled = !state.scoreLoaded;
+        if (mobZoomIn) mobZoomIn.disabled = !state.scoreLoaded;
+
+        const mobSoundSel = document.getElementById('mobSoundSelect');
+        if (mobSoundSel && dom.soundSelect) {
+            mobSoundSel.value = dom.soundSelect.value;
+        }
+
+        const mobToggleFsBtn = document.getElementById('mobToggleFsBtn');
+        const mobToggleFsLabel = document.getElementById('mobToggleFsLabel');
+        if (mobToggleFsBtn) {
+            mobToggleFsBtn.disabled = !state.scoreLoaded;
+            mobToggleFsBtn.classList.toggle('active', Boolean(state.viewportFullscreen));
+        }
+        if (mobToggleFsLabel) {
+            mobToggleFsLabel.textContent = state.viewportFullscreen ? 'Exit Full Screen' : 'Full Screen';
+        }
+        const mobBatchBtn = document.getElementById('mobBatchMp3Btn');
+        const desktopBatchBtn = document.getElementById('batchMp3ExportBtn');
+        if (mobBatchBtn && desktopBatchBtn) {
+            mobBatchBtn.disabled = desktopBatchBtn.disabled;
+        }
+
+        const mobScoresWrap = document.getElementById('mobScoresSelectWrap');
+        const mobScoresSel = document.getElementById('mobScoresSelect');
+        if (mobScoresWrap && mobScoresSel && dom.scoresFolderSelect) {
+            const hasOpts = dom.scoresFolderSelect.options.length > 1;
+            mobScoresWrap.hidden = !hasOpts;
+            if (hasOpts) {
+                mobScoresSel.innerHTML = dom.scoresFolderSelect.innerHTML;
+                mobScoresSel.value = dom.scoresFolderSelect.value;
+            }
+        }
+
+        const mobBmSection = document.getElementById('mobBookmarksSection');
+        const mobBmTitle = document.getElementById('mobBookmarksSectionTitle');
+        const mobBmGrid = document.getElementById('mobBookmarksGrid');
+        if (mobBmSection && mobBmGrid) {
+            const bms = Array.isArray(state.scoreBookmarks) ? state.scoreBookmarks : [];
+            mobBmSection.hidden = !state.scoreLoaded || bms.length === 0;
+            if (!mobBmSection.hidden) {
+                if (mobBmTitle) {
+                    mobBmTitle.textContent = bms.every((b) => b.kind === 'rehearsal') ? 'Sections' : 'Bookmarks';
+                }
+                mobBmGrid.innerHTML = '';
+                bms.forEach((bm, idx) => {
+                    const chip = document.createElement('button');
+                    chip.type = 'button';
+                    chip.className = `mob-bookmark-chip${idx === state.activeBookmarkIndex ? ' active' : ''}`;
+                    const barMatch = state.barData.find((b) => b.measureIndex === bm.measureIndex);
+                    const barNum = barMatch ? barMatch.barNumber : bm.measureNumber;
+                    chip.textContent = `${bm.name} (m.${barNum})`;
+                    chip.addEventListener('click', () => {
+                        jumpToScoreBookmark(bm);
+                        closeMobileSheets();
+                    });
+                    mobBmGrid.appendChild(chip);
+                });
+            }
+        }
+    }
+
+    function renderMobilePartSheetUI() {
+        const body = document.getElementById('mobilePartSheetBody');
+        const titleEl = document.getElementById('mobilePartSheetTitle');
+        if (!body) return;
+
+        const partList = Object.values(state.parts);
+        body.innerHTML = '';
+        if (!state.scoreLoaded || partList.length === 0) {
+            if (titleEl) titleEl.textContent = 'Parts';
+            const p = document.createElement('p');
+            p.className = 'mob-part-hint';
+            p.textContent = 'Load a score to control individual parts.';
+            body.appendChild(p);
+            return;
+        }
+
+        const hlPart = partList.find((p) => p && p.highlighted && !p.hidden) || null;
+        const showFocused = Boolean(hlPart && !state.mobileShowAllParts);
+
+        const buildMobilePartInstrumentSelect = (part) => {
+            const sel = document.createElement('select');
+            sel.className = 'mob-big-select';
+            sel.setAttribute('aria-label', `${part.name} instrument`);
+            for (const def of Object.values(INSTRUMENT_CATALOG)) {
+                const opt = document.createElement('option');
+                opt.value = def.id;
+                opt.textContent = `Sound: ${def.label}`;
+                if ((part.patchId || 'piano') === def.id) opt.selected = true;
+                sel.appendChild(opt);
+            }
+            sel.addEventListener('change', () => {
+                state.soundPreset = 'custom';
+                setPartInstrument(part.id, sel.value, true);
+                syncGlobalSoundSelectUI();
+            });
+            return sel;
+        };
+
+        if (showFocused) {
+            if (titleEl) titleEl.textContent = `${hlPart.name} — My Part`;
+
+            const otherParts = partList.filter((p) => p.id !== hlPart.id);
+            const card = document.createElement('div');
+            card.className = 'mob-my-part-card';
+
+            const head = document.createElement('div');
+            head.className = 'mob-my-part-header';
+            head.innerHTML = `<span class="mob-my-part-badge">★ ${hlPart.name}</span><span class="mob-my-part-tag">My Part</span>`;
+            card.appendChild(head);
+
+            // Slider 1: My Part Volume
+            const myVolBlock = document.createElement('div');
+            myVolBlock.className = 'mob-slider-block';
+            const myVolRow = document.createElement('div');
+            myVolRow.className = 'mob-slider-label-row';
+            const myVolVal = document.createElement('span');
+            myVolVal.textContent = `${hlPart.volume}%`;
+            myVolRow.innerHTML = `<span>${hlPart.name} Volume</span>`;
+            myVolRow.appendChild(myVolVal);
+            const myVolSlider = document.createElement('input');
+            myVolSlider.type = 'range';
+            myVolSlider.min = '0';
+            myVolSlider.max = '100';
+            myVolSlider.value = String(hlPart.volume);
+            myVolSlider.className = 'mob-fat-slider';
+            myVolSlider.setAttribute('aria-label', `${hlPart.name} volume`);
+            myVolSlider.addEventListener('input', () => {
+                hlPart.volume = parseInt(myVolSlider.value, 10);
+                myVolVal.textContent = `${hlPart.volume}%`;
+                applyAllPartGains(false);
+            });
+            myVolBlock.appendChild(myVolRow);
+            myVolBlock.appendChild(myVolSlider);
+            card.appendChild(myVolBlock);
+
+            // Slider 2: Other Parts Volume Balance
+            if (otherParts.length > 0) {
+                const avgOther = Math.round(otherParts.reduce((sum, p) => sum + (p.volume ?? 60), 0) / otherParts.length);
+                state.mobileOtherPartsVolume = avgOther;
+
+                const othBlock = document.createElement('div');
+                othBlock.className = 'mob-slider-block';
+                const othRow = document.createElement('div');
+                othRow.className = 'mob-slider-label-row';
+                const othVal = document.createElement('span');
+                othVal.textContent = `${avgOther}%`;
+                othRow.innerHTML = `<span>Other Parts Volume</span>`;
+                othRow.appendChild(othVal);
+                const othSlider = document.createElement('input');
+                othSlider.type = 'range';
+                othSlider.min = '0';
+                othSlider.max = '100';
+                othSlider.value = String(avgOther);
+                othSlider.className = 'mob-fat-slider';
+                othSlider.setAttribute('aria-label', 'Other parts volume');
+                othSlider.addEventListener('input', () => {
+                    const v = parseInt(othSlider.value, 10);
+                    state.mobileOtherPartsVolume = v;
+                    othVal.textContent = `${v}%`;
+                    for (const op of otherParts) {
+                        op.volume = v;
+                    }
+                    applyAllPartGains(false);
+                });
+                othBlock.appendChild(othRow);
+                othBlock.appendChild(othSlider);
+                card.appendChild(othBlock);
+            }
+
+            // Big 2x2 Action Grid: Solo, Mute, Centered, Download MP3
+            const actGrid = document.createElement('div');
+            actGrid.className = 'mob-toggle-grid';
+
+            const soloBtn = document.createElement('button');
+            soloBtn.type = 'button';
+            soloBtn.className = `mob-action-pill${hlPart.soloed ? ' mob-amber-active' : ''}`;
+            soloBtn.textContent = hlPart.soloed ? 'Solo: ON' : 'Solo Only Me';
+            soloBtn.setAttribute('aria-pressed', String(Boolean(hlPart.soloed)));
+            soloBtn.addEventListener('click', () => {
+                hlPart.soloed = !hlPart.soloed;
+                if (hlPart.soloed) hlPart.muted = false;
+                renderPartMixerUI();
+                applyAllPartGains(false);
+            });
+
+            const muteBtn = document.createElement('button');
+            muteBtn.type = 'button';
+            muteBtn.className = `mob-action-pill${hlPart.muted ? ' mob-danger-active' : ''}`;
+            muteBtn.textContent = hlPart.muted ? 'Muted (Tap to Unmute)' : 'Mute My Part';
+            muteBtn.setAttribute('aria-pressed', String(Boolean(hlPart.muted)));
+            muteBtn.addEventListener('click', () => {
+                hlPart.muted = !hlPart.muted;
+                if (hlPart.muted) hlPart.soloed = false;
+                renderPartMixerUI();
+                applyAllPartGains(false);
+            });
+
+            const centerBtn = document.createElement('button');
+            centerBtn.type = 'button';
+            centerBtn.className = `mob-action-pill${hlPart.centered ? ' active' : ''}`;
+            centerBtn.textContent = hlPart.centered ? 'Centered: ON' : 'Center Staff';
+            centerBtn.setAttribute('aria-pressed', String(Boolean(hlPart.centered)));
+            centerBtn.addEventListener('click', () => {
+                const willCenter = !hlPart.centered;
+                for (const p of Object.values(state.parts)) {
+                    p.centered = willCenter && p.id === hlPart.id;
+                }
+                renderPartMixerUI();
+                updateCenteredStaffBands(true);
+                renderMultiRestSkipPointers();
+            });
+
+            const mp3Btn = document.createElement('button');
+            mp3Btn.type = 'button';
+            const isThisExporting = Boolean(state.isExportingMp3 && state.mp3ExportPartId === hlPart.id);
+            mp3Btn.className = `mob-action-pill${isThisExporting ? ' active' : ''}`;
+            mp3Btn.disabled = Boolean((state.isExportingMp3 && !isThisExporting) || state.isBatchExportingMp3);
+            mp3Btn.textContent = isThisExporting ? (hlPart.mp3ProgressText || 'Rendering…') : 'Download MP3';
+            mp3Btn.addEventListener('click', () => {
+                if (isThisExporting) {
+                    openCancelMp3ConfirmModal(hlPart);
+                } else {
+                    exportPartToMp3(hlPart.id);
+                }
+            });
+
+            actGrid.appendChild(soloBtn);
+            actGrid.appendChild(muteBtn);
+            actGrid.appendChild(centerBtn);
+            actGrid.appendChild(mp3Btn);
+            card.appendChild(actGrid);
+
+            card.appendChild(buildMobilePartInstrumentSelect(hlPart));
+            body.appendChild(card);
+
+            const foot = document.createElement('div');
+            foot.className = 'mob-part-footer-row';
+
+            const unselectBtn = document.createElement('button');
+            unselectBtn.type = 'button';
+            unselectBtn.className = 'mob-action-pill';
+            unselectBtn.textContent = 'Unselect Part';
+            unselectBtn.addEventListener('click', () => {
+                togglePartHighlight(hlPart.id);
+            });
+
+            const showAllBtn = document.createElement('button');
+            showAllBtn.type = 'button';
+            showAllBtn.className = 'mob-action-pill';
+            showAllBtn.textContent = `Show All Parts (${partList.length})`;
+            showAllBtn.addEventListener('click', () => {
+                state.mobileShowAllParts = true;
+                renderMobilePartSheetUI();
+            });
+
+            foot.appendChild(unselectBtn);
+            foot.appendChild(showAllBtn);
+            body.appendChild(foot);
+            return;
+        }
+
+        // All Parts Mode
+        if (titleEl) titleEl.textContent = `All Parts (${partList.length})`;
+
+        if (hlPart) {
+            const backBtn = document.createElement('button');
+            backBtn.type = 'button';
+            backBtn.className = 'mob-big-toggle mob-big-primary';
+            backBtn.textContent = `← Focus on ${hlPart.name} Only`;
+            backBtn.addEventListener('click', () => {
+                state.mobileShowAllParts = false;
+                renderMobilePartSheetUI();
+            });
+            body.appendChild(backBtn);
+        } else {
+            const hint = document.createElement('p');
+            hint.className = 'mob-part-hint';
+            hint.textContent = 'Choose your part below (or tap "This is my part" next to your staff) to center it and focus its controls.';
+            body.appendChild(hint);
+        }
+
+        const listEl = document.createElement('div');
+        listEl.className = 'mob-all-parts-list';
+
+        for (const part of partList) {
+            const card = document.createElement('div');
+            card.className = `mob-part-card${part.highlighted ? ' is-highlighted' : ''}${part.hidden ? ' is-hidden-staff' : ''}`;
+
+            const top = document.createElement('div');
+            top.className = 'mob-part-card-top';
+            const nameEl = document.createElement('span');
+            nameEl.className = 'mob-part-card-name';
+            nameEl.textContent = part.name + (part.hidden ? ' (Hidden)' : '');
+
+            const selectBtn = document.createElement('button');
+            selectBtn.type = 'button';
+            selectBtn.className = `mob-part-select-btn${part.highlighted ? ' active' : ''}`;
+            selectBtn.textContent = part.highlighted ? '★ My Part' : 'This is my part';
+            selectBtn.addEventListener('click', () => {
+                if (part.hidden) {
+                    part.hidden = false;
+                    reRenderScorePreservingState();
+                }
+                togglePartHighlight(part.id);
+            });
+            top.appendChild(nameEl);
+            top.appendChild(selectBtn);
+            card.appendChild(top);
+
+            const volBlock = document.createElement('div');
+            volBlock.className = 'mob-slider-block';
+            const volRow = document.createElement('div');
+            volRow.className = 'mob-slider-label-row';
+            const volVal = document.createElement('span');
+            volVal.textContent = `${part.volume}%`;
+            volRow.innerHTML = '<span>Volume</span>';
+            volRow.appendChild(volVal);
+            const slider = document.createElement('input');
+            slider.type = 'range';
+            slider.min = '0';
+            slider.max = '100';
+            slider.value = String(part.volume);
+            slider.className = 'mob-fat-slider';
+            slider.addEventListener('input', () => {
+                part.volume = parseInt(slider.value, 10);
+                volVal.textContent = `${part.volume}%`;
+                applyAllPartGains(false);
+            });
+            volBlock.appendChild(volRow);
+            volBlock.appendChild(slider);
+            card.appendChild(volBlock);
+
+            const btnRow = document.createElement('div');
+            btnRow.className = 'mob-btn-row-4';
+
+            const mBtn = document.createElement('button');
+            mBtn.type = 'button';
+            mBtn.className = `mob-action-pill${part.muted ? ' mob-danger-active' : ''}`;
+            mBtn.textContent = 'Mute';
+            mBtn.addEventListener('click', () => {
+                part.muted = !part.muted;
+                if (part.muted) part.soloed = false;
+                renderPartMixerUI();
+                applyAllPartGains(false);
+            });
+
+            const sBtn = document.createElement('button');
+            sBtn.type = 'button';
+            sBtn.className = `mob-action-pill${part.soloed ? ' mob-amber-active' : ''}`;
+            sBtn.textContent = 'Solo';
+            sBtn.addEventListener('click', () => {
+                part.soloed = !part.soloed;
+                if (part.soloed) part.muted = false;
+                renderPartMixerUI();
+                applyAllPartGains(false);
+            });
+
+            const visBtn = document.createElement('button');
+            visBtn.type = 'button';
+            visBtn.className = `mob-action-pill${part.hidden ? ' active' : ''}`;
+            visBtn.textContent = part.hidden ? 'Show' : 'Hide';
+            visBtn.addEventListener('click', () => {
+                if (!part.hidden) {
+                    const visibleCount = Object.values(state.parts).filter((p) => !p.hidden).length;
+                    if (visibleCount <= 1) {
+                        toast('At least one part must remain visible in the score', 'info');
+                        return;
+                    }
+                }
+                part.hidden = !part.hidden;
+                if (part.hidden && part.centered) part.centered = false;
+                renderPartMixerUI();
+                if (state.pendingVisibilityRaf) cancelAnimationFrame(state.pendingVisibilityRaf);
+                state.pendingVisibilityRaf = requestAnimationFrame(() => {
+                    state.pendingVisibilityRaf = null;
+                    reRenderScorePreservingState();
+                });
+            });
+
+            const mp3Btn = document.createElement('button');
+            mp3Btn.type = 'button';
+            mp3Btn.className = 'mob-action-pill';
+            mp3Btn.textContent = 'MP3';
+            mp3Btn.disabled = Boolean(state.isExportingMp3 || state.isBatchExportingMp3);
+            mp3Btn.addEventListener('click', () => exportPartToMp3(part.id));
+
+            btnRow.appendChild(mBtn);
+            btnRow.appendChild(sBtn);
+            btnRow.appendChild(visBtn);
+            btnRow.appendChild(mp3Btn);
+            card.appendChild(btnRow);
+
+            card.appendChild(buildMobilePartInstrumentSelect(part));
+            listEl.appendChild(card);
+        }
+        body.appendChild(listEl);
+
+        if (dom.resetMixerBtn && !dom.resetMixerBtn.hidden) {
+            const resetBtn = document.createElement('button');
+            resetBtn.type = 'button';
+            resetBtn.className = 'mob-big-toggle';
+            resetBtn.textContent = 'Reset Mixer';
+            resetBtn.addEventListener('click', () => {
+                dom.resetMixerBtn.click();
+            });
+            body.appendChild(resetBtn);
+        }
     }
 
     // ===========================================
@@ -8847,6 +9652,9 @@
         state.tempoEvents = [];
         state.scoreBookmarks = [];
         state.activeBookmarkIndex = -1;
+        state.mobileShowAllParts = false;
+        state.mobileFsBannerDismissed = false;
+        closeMobileSheets();
         renderScoreBookmarksUI();
         state.parts = {};
         state.activeAuditionPartId = null;
@@ -11447,10 +12255,8 @@
         }
         closeCancelMp3ConfirmModal();
         closeImportMarksConflictModal();
-        if (state.auditionRestoreTimer) {
-            window.clearTimeout(state.auditionRestoreTimer);
-            state.auditionRestoreTimer = null;
-        }
+        state.auditionSequenceId++;
+        clearPendingAuditionTimers();
         if (state.isPlaying) {
             pausePlayback(false);
         }
@@ -11458,7 +12264,12 @@
             Tone.Transport.stop();
             Tone.Transport.ticks = 0;
         }
-        releaseAllInstruments();
+        cutOffAllInstruments(Tone.now());
+        releaseScreenWakeLock();
+        closeMobileSheets();
+        state.mobileShowAllParts = false;
+        state.mobileFsBannerDismissed = false;
+        document.body.classList.remove('has-score-loaded', 'mobile-hud-dimmed');
         disposeToneParts();
         disposePartAudioNodes();
         clearAllNoteHighlights();
@@ -11492,6 +12303,9 @@
         state.savedSections = [];
         state.scoreBookmarks = [];
         state.activeBookmarkIndex = -1;
+        state.mobileShowAllParts = false;
+        state.mobileFsBannerDismissed = false;
+        closeMobileSheets();
         renderScoreBookmarksUI();
         state.loopStartBar = 1;
         state.loopEndBar = 4;
@@ -11915,6 +12729,7 @@
                 state.metronomeEnabled = !state.metronomeEnabled;
                 dom.metronomeToggleButton.classList.toggle('active', state.metronomeEnabled);
                 dom.metronomeToggleButton.setAttribute('aria-pressed', String(state.metronomeEnabled));
+                syncMobileUI();
                 toast(state.metronomeEnabled ? 'Metronome ON' : 'Metronome OFF');
             });
         }
@@ -11927,6 +12742,7 @@
                 dom.autoSkipRestsToggleButton.classList.toggle('active', state.autoSkipRestsEnabled);
                 dom.autoSkipRestsToggleButton.setAttribute('aria-pressed', String(state.autoSkipRestsEnabled));
                 updateActiveMultiRestSkipVisibility(true);
+                syncMobileUI();
                 if (state.autoSkipRestsEnabled) {
                     const hlParts = Object.values(state.parts).filter((p) => p && p.highlighted && !p.hidden);
                     if (hlParts.length > 0) {
@@ -11947,6 +12763,7 @@
             state.continuousScrollMode = continuous;
             if (dom.viewContinuousBtn) dom.viewContinuousBtn.classList.toggle('active', continuous);
             if (dom.viewPageBtn) dom.viewPageBtn.classList.toggle('active', !continuous);
+            syncMobileUI();
             if (state.scoreLoaded) {
                 reRenderScorePreservingState();
             }
@@ -11985,6 +12802,7 @@
             state.zoom = clamped;
             const newEffZoom = getEffectiveOsmdZoom();
             if (dom.zoomResetBtn) dom.zoomResetBtn.textContent = `${Math.round(state.zoom * 100)}%`;
+            syncMobileUI();
             if (state.scoreLoaded) {
                 applyFastVectorZoom(prevEffZoom, newEffZoom);
 
@@ -12015,6 +12833,7 @@
             state.concertPitchHz = hz;
             if (dom.a440Button) dom.a440Button.classList.toggle('active', hz === CONFIG.DEFAULT_PITCH_HZ);
             if (dom.a415Button) dom.a415Button.classList.toggle('active', hz === CONFIG.BAROQUE_PITCH_HZ);
+            syncMobileUI();
             toast(`Concert pitch set to A = ${hz} Hz`);
         };
 
@@ -12058,6 +12877,8 @@
             if (dom.viewportFloatingFsLabel) {
                 dom.viewportFloatingFsLabel.textContent = active ? 'Exit Full' : 'Score Full';
             }
+            syncMobileUI();
+            syncMobileHudAutoFade();
 
             requestAnimationFrame(() => {
                 renderBarTickMarks();
@@ -12865,7 +13686,10 @@
                     break;
                 case 'Escape': {
                     const batchModal = document.getElementById('batchMp3Modal');
-                    if (batchModal && !batchModal.hidden && !state.isBatchExportingMp3) {
+                    if (state.mobileActiveSheet) {
+                        e.preventDefault();
+                        closeMobileSheets();
+                    } else if (batchModal && !batchModal.hidden && !state.isBatchExportingMp3) {
                         e.preventDefault();
                         closeBatchMp3Modal();
                     } else if (state.loopPickMode) {
@@ -12884,6 +13708,202 @@
                     break;
             }
         });
+
+        // ===========================================
+        // MOBILE CONTROLS, PANELS & FULL SCREEN EVENTS
+        // ===========================================
+        const bindClick = (id, fn) => {
+            const el = document.getElementById(id);
+            if (el) el.addEventListener('click', fn);
+        };
+
+        const enterMobileFullScreen = () => {
+            state.mobileFsBannerDismissed = true;
+            closeMobileSheets();
+            toggleViewportFullscreen(true);
+            try {
+                const root = document.documentElement;
+                if (!getNativeFullscreenElement() && typeof root.requestFullscreen === 'function') {
+                    root.requestFullscreen().catch(() => { /* ignore */ });
+                }
+            } catch (_) { /* ignore */ }
+        };
+
+        const exitMobileFullScreen = () => {
+            toggleViewportFullscreen(false);
+            try {
+                if (getNativeFullscreenElement() && typeof document.exitFullscreen === 'function') {
+                    document.exitFullscreen().catch(() => { /* ignore */ });
+                }
+            } catch (_) { /* ignore */ }
+        };
+
+        // Top Bar & Full Screen Encouragement Banner
+        bindClick('mobileHomeBtn', () => resetAppToHome());
+        bindClick('mobileHeaderFsBtn', () => enterMobileFullScreen());
+        bindClick('mobileHeaderOpenBtn', () => { if (dom.fileInput) dom.fileInput.click(); });
+        bindClick('mobileBannerGoFsBtn', () => enterMobileFullScreen());
+        bindClick('mobileBannerDismissBtn', () => {
+            state.mobileFsBannerDismissed = true;
+            syncMobileUI();
+        });
+
+        // Bottom Thumb Action Bar
+        bindClick('mobilePrevBarBtn', () => stepBar(-1));
+        bindClick('mobileNextBarBtn', () => stepBar(1));
+        bindClick('mobilePlayPauseBtn', () => {
+            if (dom.playPauseButton && !dom.playPauseButton.disabled) dom.playPauseButton.click();
+        });
+        bindClick('mobilePartPanelBtn', () => openMobileSheet('parts'));
+        bindClick('mobileControlsPanelBtn', () => openMobileSheet('controls'));
+
+        // Floating Full Screen HUD Mobile Panel Openers + Wake on Touch
+        bindClick('viewportFloatingPartBtn', (e) => {
+            e.stopPropagation();
+            wakeMobileHud();
+            openMobileSheet('parts');
+        });
+        bindClick('viewportFloatingControlsBtn', (e) => {
+            e.stopPropagation();
+            wakeMobileHud();
+            openMobileSheet('controls');
+        });
+        if (dom.viewportFloatingHud) {
+            dom.viewportFloatingHud.addEventListener('pointerdown', () => wakeMobileHud());
+        }
+        if (dom.scoreDisplayArea) {
+            dom.scoreDisplayArea.addEventListener('pointerdown', () => {
+                if (state.viewportFullscreen && isMobileViewport()) wakeMobileHud();
+            });
+        }
+
+        // Sheet Close Buttons & Backdrop Tap-to-Dismiss
+        bindClick('closeMobileControlsSheetBtn', () => closeMobileSheets());
+        bindClick('closeMobilePartSheetBtn', () => closeMobileSheets());
+        ['mobileControlsSheet', 'mobilePartSheet'].forEach((sheetId) => {
+            const backdrop = document.getElementById(sheetId);
+            if (backdrop) {
+                backdrop.addEventListener('click', (e) => {
+                    if (e.target === backdrop) closeMobileSheets();
+                });
+            }
+        });
+
+        // Controls Sheet: Rehearsal Toggles & Loop
+        bindClick('mobLoopBtn', () => { if (dom.loopToggleButton) dom.loopToggleButton.click(); });
+        bindClick('mobAutoSkipBtn', () => { if (dom.autoSkipRestsToggleButton) dom.autoSkipRestsToggleButton.click(); });
+        bindClick('mobMetroBtn', () => { if (dom.metronomeToggleButton) dom.metronomeToggleButton.click(); });
+        bindClick('mobRewindBtn', () => {
+            if (dom.startButton) dom.startButton.click();
+            closeMobileSheets();
+        });
+        bindClick('mobRepeatBtn', () => { if (dom.repeatToggleButton) dom.repeatToggleButton.click(); });
+        const mobRepSel = document.getElementById('mobRepeatCountSelect');
+        if (mobRepSel && dom.repeatCountSelect) {
+            mobRepSel.addEventListener('change', () => {
+                dom.repeatCountSelect.value = mobRepSel.value;
+                dom.repeatCountSelect.dispatchEvent(new Event('change'));
+            });
+        }
+        const mobLoopStart = document.getElementById('mobLoopStartInput');
+        if (mobLoopStart && dom.loopStartInput) {
+            mobLoopStart.addEventListener('change', () => {
+                dom.loopStartInput.value = mobLoopStart.value;
+                dom.loopStartInput.dispatchEvent(new Event('change'));
+            });
+        }
+        const mobLoopEnd = document.getElementById('mobLoopEndInput');
+        if (mobLoopEnd && dom.loopEndInput) {
+            mobLoopEnd.addEventListener('change', () => {
+                dom.loopEndInput.value = mobLoopEnd.value;
+                dom.loopEndInput.dispatchEvent(new Event('change'));
+            });
+        }
+        bindClick('mobLoopPickBtn', () => {
+            closeMobileSheets();
+            if (dom.loopPickScoreBtn) dom.loopPickScoreBtn.click();
+        });
+        bindClick('mobMelismaBtn', () => { if (dom.melismaTrainerBtn) dom.melismaTrainerBtn.click(); });
+        bindClick('mobSaveSectionBtn', () => {
+            if (dom.saveSectionMarkBtn) dom.saveSectionMarkBtn.click();
+            closeMobileSheets();
+        });
+
+        // Controls Sheet: Tempo & Volume
+        const mobTempoSlider = document.getElementById('mobTempoSlider');
+        if (mobTempoSlider) {
+            mobTempoSlider.addEventListener('input', () => applyTempoPercent(parseInt(mobTempoSlider.value, 10)));
+        }
+        bindClick('mobTempoDownBtn', () => applyTempoPercent(state.tempoPercent - 5));
+        bindClick('mobTempoResetBtn', () => applyTempoPercent(100));
+        bindClick('mobTempoUpBtn', () => applyTempoPercent(state.tempoPercent + 5));
+        bindClick('mobTempoRandBtn', () => randomizeTempoWithin10Percent({ showToast: true }));
+
+        const mobVolSlider = document.getElementById('mobMasterVolSlider');
+        if (mobVolSlider) {
+            mobVolSlider.addEventListener('input', () => {
+                state.masterVolume = parseInt(mobVolSlider.value, 10);
+                if (state.masterVolume > 0 && state.masterMuted) state.masterMuted = false;
+                if (dom.masterVolumeSlider) dom.masterVolumeSlider.value = String(state.masterVolume);
+                applyMasterVolume();
+            });
+        }
+        bindClick('mobMasterMuteBtn', () => {
+            state.masterMuted = !state.masterMuted;
+            applyMasterVolume();
+        });
+
+        // Controls Sheet: View, Pitch, Zoom, Instruments
+        bindClick('mobViewContBtn', () => setViewMode(true));
+        bindClick('mobViewPageBtn', () => setViewMode(false));
+        bindClick('mobPitch440Btn', () => setConcertPitch(CONFIG.DEFAULT_PITCH_HZ));
+        bindClick('mobPitch415Btn', () => setConcertPitch(CONFIG.BAROQUE_PITCH_HZ));
+        bindClick('mobZoomOutBtn', () => setZoom(state.zoom - CONFIG.ZOOM_STEP));
+        bindClick('mobZoomResetBtn', () => setZoom(1.0));
+        bindClick('mobZoomInBtn', () => setZoom(state.zoom + CONFIG.ZOOM_STEP));
+
+        const mobSoundSel = document.getElementById('mobSoundSelect');
+        if (mobSoundSel && dom.soundSelect) {
+            mobSoundSel.addEventListener('change', () => {
+                dom.soundSelect.value = mobSoundSel.value;
+                dom.soundSelect.dispatchEvent(new Event('change'));
+            });
+        }
+
+        // Controls Sheet: Files, Playlist & Full Screen
+        bindClick('mobToggleFsBtn', () => {
+            if (state.viewportFullscreen) exitMobileFullScreen();
+            else enterMobileFullScreen();
+        });
+        bindClick('mobOpenFileBtn', () => {
+            closeMobileSheets();
+            if (dom.fileInput) dom.fileInput.click();
+        });
+        bindClick('mobOpenFolderBtn', () => {
+            closeMobileSheets();
+            triggerFolderPicker();
+        });
+        bindClick('mobBatchMp3Btn', () => {
+            closeMobileSheets();
+            openBatchMp3Modal();
+        });
+        const mobScoresSel = document.getElementById('mobScoresSelect');
+        if (mobScoresSel && dom.scoresFolderSelect) {
+            mobScoresSel.addEventListener('change', () => {
+                dom.scoresFolderSelect.value = mobScoresSel.value;
+                dom.scoresFolderSelect.dispatchEvent(new Event('change'));
+                closeMobileSheets();
+            });
+        }
+
+        // Also exit native fullscreen cleanly when tapping floating Exit Full on mobile
+        if (dom.viewportFloatingFsBtn) {
+            dom.viewportFloatingFsBtn.addEventListener('click', () => {
+                if (!state.viewportFullscreen && getNativeFullscreenElement() && typeof document.exitFullscreen === 'function') {
+                    document.exitFullscreen().catch(() => { /* ignore */ });
+                }
+            });
+        }
     }
 
     // ===========================================

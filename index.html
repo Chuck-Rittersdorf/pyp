@@ -243,6 +243,39 @@
         </div>
     </header>
 
+    <!-- Mobile Compact Top Bar (shown only on mobile viewports; desktop uses #topToolbar above) -->
+    <div class="mobile-top-bar" id="mobileTopBar" aria-label="Mobile header">
+        <button type="button" class="mobile-home-btn" id="mobileHomeBtn" aria-label="Return to Home Screen">
+            <span class="brand-badge">PYP</span>
+        </button>
+        <div class="mobile-title-wrap">
+            <span class="mobile-score-title" id="mobileScoreTitle">Prepare Your Part</span>
+        </div>
+        <button type="button" class="mobile-top-btn mobile-top-fs-btn" id="mobileHeaderFsBtn" hidden aria-label="Enter full screen mode">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="15 3 21 3 21 9"></polyline>
+                <polyline points="9 21 3 21 3 15"></polyline>
+                <line x1="21" y1="3" x2="14" y2="10"></line>
+                <line x1="3" y1="21" x2="10" y2="14"></line>
+            </svg>
+            <span>Full Screen</span>
+        </button>
+        <button type="button" class="mobile-top-btn mobile-top-open-btn" id="mobileHeaderOpenBtn" aria-label="Open score file">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                <polyline points="14 2 14 8 20 8"></polyline>
+            </svg>
+            <span>Open</span>
+        </button>
+    </div>
+
+    <!-- Mobile Full Screen Encouragement Banner (shown once on score load until tapped or dismissed) -->
+    <div class="mobile-fs-banner" id="mobileFullscreenBanner" hidden role="region" aria-label="Full screen suggestion">
+        <span class="mobile-fs-banner-text">Larger view available in Full Screen</span>
+        <button type="button" class="mobile-fs-banner-cta" id="mobileBannerGoFsBtn">Go Full Screen</button>
+        <button type="button" class="mobile-fs-banner-close" id="mobileBannerDismissBtn" aria-label="Dismiss full screen suggestion">×</button>
+    </div>
+
     <!-- Score Bookmarks Bar (auto-shown when the loaded MusicXML contains bookmarks or rehearsal section marks) -->
     <nav class="score-bookmarks-bar" id="scoreBookmarksBar" hidden aria-label="Score bookmarks">
         <span class="score-bookmarks-label" id="scoreBookmarksLabel" title="Click a bookmark to jump straight to that section">
@@ -331,15 +364,37 @@
             <button type="button" class="active-loop-exit-btn" id="activeLoopExitBtn" title="Exit active loop (or click anywhere on the score / press Esc)">Exit Loop ×</button>
         </div>
 
-        <!-- Floating Viewport Quick-Controls (Score Full Screen toggle + Play/Pause while in Score Full Screen) -->
+        <!-- Floating Viewport Quick-Controls (Score Full Screen toggle + Play/Pause + Mobile Panel Openers while in Full Screen) -->
         <div class="viewport-floating-hud" id="viewportFloatingHud" hidden>
             <button type="button" class="vp-hud-btn vp-hud-play" id="viewportFloatingPlayBtn" title="Play / Pause (Space)" aria-label="Play or pause" hidden>
-                <svg class="icon-play" viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true">
+                <svg class="icon-play" viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
                     <path d="M8 5v14l11-7z"></path>
                 </svg>
-                <svg class="icon-pause" viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true" hidden>
+                <svg class="icon-pause" viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true" hidden>
                     <path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"></path>
                 </svg>
+            </button>
+            <button type="button" class="vp-hud-btn vp-hud-mobile-panel" id="viewportFloatingPartBtn" aria-label="Open part controls" hidden>
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M9 18V5l12-2v13"></path>
+                    <circle cx="6" cy="18" r="3"></circle>
+                    <circle cx="18" cy="16" r="3"></circle>
+                </svg>
+                <span id="viewportFloatingPartLabel">Parts</span>
+            </button>
+            <button type="button" class="vp-hud-btn vp-hud-mobile-panel" id="viewportFloatingControlsBtn" aria-label="Open controls panel" hidden>
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <line x1="4" y1="21" x2="4" y2="14"></line>
+                    <line x1="4" y1="10" x2="4" y2="3"></line>
+                    <line x1="12" y1="21" x2="12" y2="12"></line>
+                    <line x1="12" y1="8" x2="12" y2="3"></line>
+                    <line x1="20" y1="21" x2="20" y2="16"></line>
+                    <line x1="20" y1="12" x2="20" y2="3"></line>
+                    <line x1="1" y1="14" x2="7" y2="14"></line>
+                    <line x1="9" y1="8" x2="15" y2="8"></line>
+                    <line x1="17" y1="16" x2="23" y2="16"></line>
+                </svg>
+                <span>Controls</span>
             </button>
             <button type="button" class="vp-hud-btn" id="viewportFloatingFsBtn" title="Toggle Score Full Screen (V)" aria-label="Toggle score full screen">
                 <svg class="icon-vp-expand" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -394,6 +449,50 @@
                     aria-label="Navigate score by bar" disabled>
             </div>
             <span id="totalTimeDisplay" class="bar-badge total-bar-badge" title="Total Bars">Bar 1</span>
+        </div>
+
+        <!-- Mobile Thumb Action Bar (shown only on mobile viewports; big >=46px touch targets) -->
+        <div class="mobile-thumb-bar" id="mobileThumbBar" role="toolbar" aria-label="Mobile playback and panels">
+            <button type="button" class="mob-thumb-btn mob-thumb-icon" id="mobilePrevBarBtn" aria-label="Previous bar" disabled>
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true">
+                    <path d="M11 18V6l-8.5 6 8.5 6zm.5-6l8.5 6V6l-8.5 6z"></path>
+                </svg>
+            </button>
+            <button type="button" class="mob-thumb-btn mob-thumb-play" id="mobilePlayPauseBtn" aria-label="Play or pause" disabled>
+                <svg class="icon-play" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true">
+                    <path d="M8 5v14l11-7z"></path>
+                </svg>
+                <svg class="icon-pause" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true" hidden>
+                    <path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"></path>
+                </svg>
+            </button>
+            <button type="button" class="mob-thumb-btn mob-thumb-icon" id="mobileNextBarBtn" aria-label="Next bar" disabled>
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true">
+                    <path d="M4 18l8.5-6L4 6v12zm9-12v12l8.5-6L13 6z"></path>
+                </svg>
+            </button>
+            <button type="button" class="mob-thumb-btn mob-thumb-panel-btn" id="mobilePartPanelBtn" aria-expanded="false" disabled>
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M9 18V5l12-2v13"></path>
+                    <circle cx="6" cy="18" r="3"></circle>
+                    <circle cx="18" cy="16" r="3"></circle>
+                </svg>
+                <span class="mob-thumb-label" id="mobilePartPanelLabel">Parts</span>
+            </button>
+            <button type="button" class="mob-thumb-btn mob-thumb-panel-btn" id="mobileControlsPanelBtn" aria-expanded="false">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <line x1="4" y1="21" x2="4" y2="14"></line>
+                    <line x1="4" y1="10" x2="4" y2="3"></line>
+                    <line x1="12" y1="21" x2="12" y2="12"></line>
+                    <line x1="12" y1="8" x2="12" y2="3"></line>
+                    <line x1="20" y1="21" x2="20" y2="16"></line>
+                    <line x1="20" y1="12" x2="20" y2="3"></line>
+                    <line x1="1" y1="14" x2="7" y2="14"></line>
+                    <line x1="9" y1="8" x2="15" y2="8"></line>
+                    <line x1="17" y1="16" x2="23" y2="16"></line>
+                </svg>
+                <span class="mob-thumb-label">Controls</span>
+            </button>
         </div>
 
         <!-- Row 2: Audio Controls + Mixer Drawer Toggle -->
@@ -663,6 +762,199 @@
                 <button type="button" class="tool-btn" id="cancelBatchMp3Btn">Close</button>
                 <button type="button" class="tool-btn tool-btn-primary" id="startBatchMp3Btn">Generate &amp; Download MP3s</button>
             </div>
+        </div>
+    </div>
+
+    <!-- Mobile Slide-Up Controls Panel -->
+    <div class="mobile-sheet-backdrop" id="mobileControlsSheet" hidden role="dialog" aria-modal="true" aria-labelledby="mobileControlsSheetTitle">
+        <div class="mobile-sheet-card">
+            <div class="mobile-sheet-handle" aria-hidden="true"></div>
+            <div class="mobile-sheet-header">
+                <h3 id="mobileControlsSheetTitle">Controls</h3>
+                <button type="button" class="mobile-sheet-close-btn" id="closeMobileControlsSheetBtn" aria-label="Close controls">
+                    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round">
+                        <line x1="18" y1="6" x2="6" y2="18"></line>
+                        <line x1="6" y1="6" x2="18" y2="18"></line>
+                    </svg>
+                </button>
+            </div>
+            <div class="mobile-sheet-body">
+                <!-- Rehearsal Toggles -->
+                <div class="mob-sheet-section">
+                    <div class="mob-sheet-section-title">Rehearsal</div>
+                    <div class="mob-toggle-grid">
+                        <button type="button" class="mob-big-toggle" id="mobLoopBtn" aria-pressed="false">
+                            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <polyline points="17 1 21 5 17 9"></polyline>
+                                <path d="M3 11V9a4 4 0 0 1 4-4h14"></path>
+                                <polyline points="7 23 3 19 7 15"></polyline>
+                                <path d="M21 13v2a4 4 0 0 1-4 4H3"></path>
+                            </svg>
+                            <span>Bar Loop</span>
+                        </button>
+                        <button type="button" class="mob-big-toggle" id="mobAutoSkipBtn" aria-pressed="false">
+                            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <polygon points="4 6 11 12 4 18 4 6" fill="currentColor" stroke="none"></polygon>
+                                <polygon points="12 6 19 12 12 18 12 6" fill="currentColor" stroke="none"></polygon>
+                                <line x1="20.5" y1="5.5" x2="20.5" y2="18.5" stroke-width="2.4"></line>
+                            </svg>
+                            <span>Auto-Skip Rests</span>
+                        </button>
+                        <button type="button" class="mob-big-toggle" id="mobMetroBtn" aria-pressed="false">
+                            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M5 20h14l-4-16H9L5 20z"></path>
+                                <line x1="12" y1="16" x2="17" y2="7"></line>
+                                <circle cx="15.5" cy="9.5" r="1.5" fill="currentColor" stroke="none"></circle>
+                            </svg>
+                            <span>Metronome</span>
+                        </button>
+                        <button type="button" class="mob-big-toggle" id="mobRewindBtn">
+                            <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true">
+                                <path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"></path>
+                            </svg>
+                            <span>Back to Bar 1</span>
+                        </button>
+                        <div class="mob-repeat-tile" id="mobRepeatWrap" hidden>
+                            <button type="button" class="mob-big-toggle" id="mobRepeatBtn" aria-pressed="false">
+                                <span>Repeats</span>
+                            </button>
+                            <select id="mobRepeatCountSelect" class="mob-big-select mob-repeat-select" aria-label="Number of repeats" hidden>
+                                <option value="2">2×</option>
+                                <option value="3">3×</option>
+                                <option value="4">4×</option>
+                                <option value="5">5×</option>
+                                <option value="6">6×</option>
+                                <option value="7">7×</option>
+                                <option value="8">8×</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <!-- Loop Range Editor (visible when Loop is active) -->
+                    <div class="mob-loop-box" id="mobLoopBox" hidden>
+                        <div class="mob-loop-inputs-row">
+                            <label class="mob-loop-num-field">
+                                <span>From bar</span>
+                                <input type="number" id="mobLoopStartInput" min="1" value="1">
+                            </label>
+                            <label class="mob-loop-num-field">
+                                <span>To bar</span>
+                                <input type="number" id="mobLoopEndInput" min="1" value="4">
+                            </label>
+                        </div>
+                        <div class="mob-loop-actions-row">
+                            <button type="button" class="mob-action-pill" id="mobLoopPickBtn">Pick A–B on Score</button>
+                            <button type="button" class="mob-action-pill" id="mobMelismaBtn" aria-pressed="false">50→110%</button>
+                            <button type="button" class="mob-action-pill" id="mobSaveSectionBtn">★ Save</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Tempo -->
+                <div class="mob-sheet-section">
+                    <div class="mob-sheet-section-header">
+                        <span class="mob-sheet-section-title">Tempo</span>
+                        <span class="mob-sheet-value-badge" id="mobTempoReadout">100% (100 BPM)</span>
+                    </div>
+                    <input type="range" min="25" max="200" step="1" value="100" class="mob-fat-slider" id="mobTempoSlider" aria-label="Playback Tempo">
+                    <div class="mob-btn-row-4">
+                        <button type="button" class="mob-action-pill" id="mobTempoDownBtn">−5%</button>
+                        <button type="button" class="mob-action-pill" id="mobTempoResetBtn">100%</button>
+                        <button type="button" class="mob-action-pill" id="mobTempoUpBtn">+5%</button>
+                        <button type="button" class="mob-action-pill" id="mobTempoRandBtn">Random</button>
+                    </div>
+                </div>
+
+                <!-- Master Volume -->
+                <div class="mob-sheet-section">
+                    <div class="mob-sheet-section-header">
+                        <span class="mob-sheet-section-title">Master Volume</span>
+                        <span class="mob-sheet-value-badge" id="mobMasterVolReadout">80%</span>
+                    </div>
+                    <div class="mob-vol-row">
+                        <button type="button" class="mob-action-pill mob-mute-pill" id="mobMasterMuteBtn" aria-pressed="false">Mute</button>
+                        <input type="range" min="0" max="100" step="1" value="80" class="mob-fat-slider" id="mobMasterVolSlider" aria-label="Master Volume">
+                    </div>
+                </div>
+
+                <!-- View, Zoom, Pitch & Instruments -->
+                <div class="mob-sheet-section">
+                    <div class="mob-sheet-section-title">View &amp; Sound</div>
+                    <div class="mob-seg-row">
+                        <div class="mob-seg-group" role="group" aria-label="View mode">
+                            <button type="button" class="mob-seg-btn active" id="mobViewContBtn">Continuous</button>
+                            <button type="button" class="mob-seg-btn" id="mobViewPageBtn">Page</button>
+                        </div>
+                        <div class="mob-seg-group" role="group" aria-label="Concert pitch">
+                            <button type="button" class="mob-seg-btn active" id="mobPitch440Btn">440 Hz</button>
+                            <button type="button" class="mob-seg-btn" id="mobPitch415Btn">415 Hz</button>
+                        </div>
+                    </div>
+                    <div class="mob-zoom-row">
+                        <button type="button" class="mob-action-pill" id="mobZoomOutBtn">Zoom −</button>
+                        <button type="button" class="mob-action-pill" id="mobZoomResetBtn">100%</button>
+                        <button type="button" class="mob-action-pill" id="mobZoomInBtn">Zoom +</button>
+                    </div>
+                    <select id="mobSoundSelect" class="mob-big-select" aria-label="Instruments">
+                        <option value="auto">Instruments: Auto (Score Default)</option>
+                        <option value="piano">Instruments: All Grand Piano</option>
+                        <option value="harpsichord">Instruments: All Harpsichord</option>
+                        <option value="wave">Instruments: All Smooth Wave</option>
+                        <option value="custom" hidden>Instruments: Mixed (Per Part)</option>
+                    </select>
+                </div>
+
+                <!-- Bookmarks (auto-shown when score has bookmarks) -->
+                <div class="mob-sheet-section" id="mobBookmarksSection" hidden>
+                    <div class="mob-sheet-section-title" id="mobBookmarksSectionTitle">Bookmarks</div>
+                    <div class="mob-bookmarks-grid" id="mobBookmarksGrid"></div>
+                </div>
+
+                <!-- Files, Playlist & Full Screen -->
+                <div class="mob-sheet-section">
+                    <div class="mob-sheet-section-title">Score &amp; Files</div>
+                    <div class="mob-playlist-wrap" id="mobScoresSelectWrap" hidden>
+                        <select id="mobScoresSelect" class="mob-big-select" aria-label="Switch loaded score"></select>
+                    </div>
+                    <div class="mob-toggle-grid">
+                        <button type="button" class="mob-big-toggle mob-big-primary" id="mobToggleFsBtn">
+                            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <polyline points="15 3 21 3 21 9"></polyline>
+                                <polyline points="9 21 3 21 3 15"></polyline>
+                                <line x1="21" y1="3" x2="14" y2="10"></line>
+                                <line x1="3" y1="21" x2="10" y2="14"></line>
+                            </svg>
+                            <span id="mobToggleFsLabel">Full Screen</span>
+                        </button>
+                        <button type="button" class="mob-big-toggle" id="mobOpenFileBtn">
+                            <span>Open File</span>
+                        </button>
+                        <button type="button" class="mob-big-toggle" id="mobOpenFolderBtn">
+                            <span>Upload Folder</span>
+                        </button>
+                        <button type="button" class="mob-big-toggle" id="mobBatchMp3Btn" disabled>
+                            <span>All MP3s</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Mobile Slide-Up My Part / Parts Mixer Panel -->
+    <div class="mobile-sheet-backdrop" id="mobilePartSheet" hidden role="dialog" aria-modal="true" aria-labelledby="mobilePartSheetTitle">
+        <div class="mobile-sheet-card">
+            <div class="mobile-sheet-handle" aria-hidden="true"></div>
+            <div class="mobile-sheet-header">
+                <h3 id="mobilePartSheetTitle">My Part</h3>
+                <button type="button" class="mobile-sheet-close-btn" id="closeMobilePartSheetBtn" aria-label="Close part panel">
+                    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round">
+                        <line x1="18" y1="6" x2="6" y2="18"></line>
+                        <line x1="6" y1="6" x2="18" y2="18"></line>
+                    </svg>
+                </button>
+            </div>
+            <div class="mobile-sheet-body" id="mobilePartSheetBody"></div>
         </div>
     </div>
 
