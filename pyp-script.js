@@ -1308,22 +1308,70 @@
                 release: def.release ?? 0.5,
                 volume: def.volumeDb ?? -2,
             }).connect(targetDest);
+            part._usingTemporaryFallback = false;
         } else {
             part.instrument = createFallbackSynth(def.synthFamily, targetDest);
+            part._usingTemporaryFallback = Boolean(def.urls && !state.instrumentFailed[patchId]);
         }
+    }
+
+    /**
+     * Builds audio nodes immediately for all parts without waiting on network downloads:
+     * uses decoded Tone.Sampler buffers when already cached, or a zero-latency fallback synth
+     * that hot-swaps automatically to Tone.Sampler as soon as background sample loading finishes.
+     */
+    function buildAllPartInstrumentsImmediate({ forceRebuild = false } = {}) {
+        if (!state.audioInitialized) return;
+        ensureMasterAudioChain();
+        for (const part of Object.values(state.parts)) {
+            const patchId = part.patchId || 'piano';
+            const hasCachedSampler = Boolean(
+                INSTRUMENT_CATALOG[patchId]?.urls &&
+                state.instrumentBuffers[patchId] &&
+                !state.instrumentFailed[patchId]
+            );
+            if (forceRebuild || !part.instrument || !part.gainNode || (part._usingTemporaryFallback && hasCachedSampler)) {
+                createInstrumentNodeForPart(part);
+            }
+        }
+        applyAllPartGains(true);
+    }
+
+    /**
+     * Preloads and decodes instrument multi-samples in the background (can run right on score load
+     * before any Play gesture!) and hot-swaps any temporary fallback synths once ready.
+     */
+    function preloadRequiredInstrumentBuffers() {
+        const partList = Object.values(state.parts);
+        const uniquePatches = partList.length > 0
+            ? [...new Set(partList.map((p) => p.patchId || 'piano'))]
+            : ['piano'];
+
+        const tasks = uniquePatches.map((pid) =>
+            loadInstrumentBuffersOnce(pid).then((bufs) => {
+                if (bufs && state.audioInitialized) {
+                    let swapped = false;
+                    for (const p of Object.values(state.parts)) {
+                        if ((p.patchId || 'piano') === pid && (!p.instrument || p._usingTemporaryFallback)) {
+                            createInstrumentNodeForPart(p);
+                            swapped = true;
+                        }
+                    }
+                    if (swapped) {
+                        applyAllPartGains(true);
+                    }
+                }
+                return bufs;
+            })
+        );
+        return Promise.all(tasks);
     }
 
     async function loadAndBuildAllPartInstruments() {
         if (!state.audioInitialized) return;
         ensureMasterAudioChain();
-
-        const uniquePatches = [...new Set(Object.values(state.parts).map((p) => p.patchId || 'piano'))];
-        await Promise.all(uniquePatches.map((pid) => loadInstrumentBuffersOnce(pid)));
-
-        for (const part of Object.values(state.parts)) {
-            createInstrumentNodeForPart(part);
-        }
-        applyAllPartGains(true);
+        await preloadRequiredInstrumentBuffers();
+        buildAllPartInstrumentsImmediate({ forceRebuild: true });
     }
 
     /**
@@ -1809,6 +1857,10 @@
         const rawCtx = getRawAudioContext();
         if (!rawCtx) return;
 
+        if (!rebindDefaultSink && rawCtx.state === 'running' && Tone.context?.state === 'running') {
+            return;
+        }
+
         try {
             if (rebindDefaultSink && typeof rawCtx.setSinkId === 'function') {
                 await rawCtx.setSinkId('');
@@ -1912,6 +1964,21 @@
     }
 
     async function ensureAudioReady() {
+        // Ultra-fast synchronous path when audio is already unlocked and part nodes exist!
+        const rawCtxNow = getRawAudioContext();
+        const partsNow = Object.values(state.parts);
+        if (
+            state.audioInitialized &&
+            rawCtxNow &&
+            rawCtxNow.state === 'running' &&
+            partsNow.length > 0 &&
+            partsNow.every((p) => p.instrument && p.gainNode)
+        ) {
+            // Upgrade any temporary fallback synths if background sample decoding finished since last check
+            buildAllPartInstrumentsImmediate({ forceRebuild: false });
+            return true;
+        }
+
         if (state.audioReadyPromise) return state.audioReadyPromise;
         state.isLoadingAudio = true;
         updatePlayPauseButtonUI();
@@ -1926,12 +1993,12 @@
 
                 if (!state.audioInitialized) {
                     await Tone.start();
-                    // Set scheduling lookahead to 80ms (compensated in getAudibleTransportTicks) so UI interactions never starve audio
+                    // Tighter 90ms mobile lookAhead reduces Play-tap startup latency while keeping glitch-free headroom
                     try {
                         const ctx = typeof Tone.getContext === 'function' ? Tone.getContext() : Tone.context;
                         const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
                         if (ctx && typeof ctx.lookAhead === 'number') {
-                            ctx.lookAhead = isMobile ? 0.14 : 0.08;
+                            ctx.lookAhead = isMobile ? 0.09 : 0.07;
                         }
                     } catch (_) { /* ignore */ }
                     ensureMasterAudioChain();
@@ -1941,18 +2008,24 @@
                     await keepAudioContextAlive(false);
                 }
 
-                // Ensure all currently selected part instruments have their buffers loaded & nodes built
+                // Kick off / join background sample preload, waiting at most 160ms so Play NEVER stalls for seconds on mobile!
+                // Any sample patch still downloading after 160ms starts playing immediately via fallback synth and hot-swaps once decoded.
                 const partsList = Object.values(state.parts);
                 const anyMissingBuffer = partsList.some((p) => {
-                    const def = INSTRUMENT_CATALOG[p.patchId || 'piano'];
-                    return def?.urls && !state.instrumentBuffers[p.patchId] && !state.instrumentFailed[p.patchId];
+                    const pid = p.patchId || 'piano';
+                    const def = INSTRUMENT_CATALOG[pid];
+                    return def?.urls && !state.instrumentBuffers[pid] && !state.instrumentFailed[pid];
                 });
-                const anyMissingNode = partsList.some((p) => !p.instrument || !p.gainNode);
 
-                if (anyMissingBuffer || anyMissingNode) {
-                    await loadAndBuildAllPartInstruments();
+                if (anyMissingBuffer) {
+                    const bgPreload = preloadRequiredInstrumentBuffers();
+                    await Promise.race([
+                        bgPreload,
+                        new Promise((resolve) => window.setTimeout(resolve, 160)),
+                    ]);
                 }
 
+                buildAllPartInstrumentsImmediate({ forceRebuild: false });
                 applyMasterVolume();
                 return true;
             } catch (err) {
@@ -3132,12 +3205,18 @@
         renderStaffStartPartPointers();
         renderMultiRestSkipPointers();
 
-        // Schedule audio parts only on initial score load (never interrupt active playback on visual re-render!)
-        if (state.audioInitialized && !canFastRebuild) {
-            if (!preserveMixerSettings) {
-                loadAndBuildAllPartInstruments();
+        // Preload instrument samples in the background immediately on score load (even before first Play tap!)
+        // and pre-schedule Tone.Part when audio is already unlocked so tapping Play starts in <20ms.
+        if (!canFastRebuild) {
+            if (state.audioInitialized) {
+                if (!preserveMixerSettings) {
+                    buildAllPartInstrumentsImmediate({ forceRebuild: true });
+                }
+                scheduleToneParts();
             }
-            scheduleToneParts();
+            window.setTimeout(() => {
+                preloadRequiredInstrumentBuffers();
+            }, 60);
         }
     }
 
@@ -4535,7 +4614,9 @@
         // Claim OS Media Audio Focus & keep mobile screen awake during playback
         claimOsAudioFocus();
         requestScreenWakeLock();
-        await keepAudioContextAlive(false);
+        if (getRawAudioContext()?.state !== 'running') {
+            await keepAudioContextAlive(false);
+        }
 
         state.auditionSequenceId++;
         clearPendingAuditionTimers();
@@ -9173,6 +9254,44 @@
         if (fsSecLbl) fsSecLbl.textContent = secLabelText;
     }
 
+    function updateMobileQuickNavScrollIndicators() {
+        const listEl = document.getElementById('mobQnavList');
+        const fadeTop = document.getElementById('mobQnavFadeTop');
+        const fadeBot = document.getElementById('mobQnavFadeBottom');
+        const moreBtn = document.getElementById('mobQnavScrollMoreBtn');
+        const moreTxt = document.getElementById('mobQnavScrollMoreText');
+        if (!listEl || !state.mobileQuickNavOpen) {
+            if (fadeTop) fadeTop.hidden = true;
+            if (fadeBot) fadeBot.hidden = true;
+            if (moreBtn) moreBtn.hidden = true;
+            return;
+        }
+
+        const scrollTop = listEl.scrollTop;
+        const clientH = listEl.clientHeight;
+        const scrollH = listEl.scrollHeight;
+        const canScrollUp = scrollTop > 6;
+        const canScrollDown = (scrollH - (scrollTop + clientH)) > 8;
+
+        if (fadeTop) fadeTop.hidden = !canScrollUp;
+        if (fadeBot) fadeBot.hidden = !canScrollDown;
+        if (moreBtn) {
+            moreBtn.hidden = !canScrollDown;
+            if (canScrollDown && moreTxt) {
+                const visibleBottom = scrollTop + clientH;
+                const items = listEl.querySelectorAll('.mob-qnav-item');
+                let belowCount = 0;
+                for (let i = 0; i < items.length; i++) {
+                    const itemMid = items[i].offsetTop + items[i].offsetHeight * 0.55;
+                    if (itemMid > visibleBottom) belowCount++;
+                }
+                moreTxt.textContent = belowCount > 0
+                    ? `▾ Scroll for ${belowCount} more`
+                    : '▾ Scroll for more';
+            }
+        }
+    }
+
     function renderMobileQuickNavPopover() {
         const pop = document.getElementById('mobileQuickNavPopover');
         const tabFiles = document.getElementById('mobQnavTabFiles');
@@ -9180,6 +9299,8 @@
         const stepRow = document.getElementById('mobQnavStepRow');
         const prevBtn = document.getElementById('mobQnavPrevBtn');
         const nextBtn = document.getElementById('mobQnavNextBtn');
+        const prevLbl = document.getElementById('mobQnavPrevLabel');
+        const nextLbl = document.getElementById('mobQnavNextLabel');
         const listEl = document.getElementById('mobQnavList');
         const filesFooter = document.getElementById('mobQnavFilesFooter');
         if (!pop || !listEl) return;
@@ -9209,8 +9330,10 @@
         if (tab === 'files') {
             if (filesFooter) filesFooter.hidden = false;
             if (stepRow) stepRow.hidden = realScores.length < 2;
-            if (prevBtn) prevBtn.textContent = '◀ Prev Score';
-            if (nextBtn) nextBtn.textContent = 'Next Score ▶';
+            if (prevLbl) prevLbl.textContent = 'Prev';
+            if (nextLbl) nextLbl.textContent = 'Next';
+            if (prevBtn) { prevBtn.title = 'Previous score'; prevBtn.setAttribute('aria-label', 'Previous score'); }
+            if (nextBtn) { nextBtn.title = 'Next score'; nextBtn.setAttribute('aria-label', 'Next score'); }
 
             let lastGroup = null;
             scoreEntries.forEach((entry) => {
@@ -9251,8 +9374,10 @@
         } else {
             if (filesFooter) filesFooter.hidden = true;
             if (stepRow) stepRow.hidden = bms.length < 2;
-            if (prevBtn) prevBtn.textContent = '◀ Prev Section';
-            if (nextBtn) nextBtn.textContent = 'Next Section ▶';
+            if (prevLbl) prevLbl.textContent = 'Prev';
+            if (nextLbl) nextLbl.textContent = 'Next';
+            if (prevBtn) { prevBtn.title = 'Previous section'; prevBtn.setAttribute('aria-label', 'Previous section'); }
+            if (nextBtn) { nextBtn.title = 'Next section'; nextBtn.setAttribute('aria-label', 'Next section'); }
 
             bms.forEach((bm, idx) => {
                 const isAct = idx === state.activeBookmarkIndex;
@@ -9287,6 +9412,7 @@
             if (activeItem && typeof activeItem.scrollIntoView === 'function') {
                 activeItem.scrollIntoView({ block: 'nearest' });
             }
+            updateMobileQuickNavScrollIndicators();
         });
     }
 
@@ -14340,6 +14466,19 @@
         });
         bindClick('mobQnavPrevBtn', () => stepMobileQuickNav(-1));
         bindClick('mobQnavNextBtn', () => stepMobileQuickNav(1));
+        bindClick('mobQnavScrollMoreBtn', () => {
+            const qList = document.getElementById('mobQnavList');
+            if (qList) {
+                qList.scrollBy({ top: Math.max(90, Math.round(qList.clientHeight * 0.72)), behavior: 'smooth' });
+            }
+        });
+        const qnavListEl = document.getElementById('mobQnavList');
+        if (qnavListEl) {
+            qnavListEl.addEventListener('scroll', () => updateMobileQuickNavScrollIndicators(), { passive: true });
+        }
+        window.addEventListener('resize', () => {
+            if (state.mobileQuickNavOpen) updateMobileQuickNavScrollIndicators();
+        });
         bindClick('mobQnavOpenFileBtn', (e) => {
             triggerSingleFilePicker(e);
             window.setTimeout(() => closeMobileQuickNav(), 120);
@@ -14354,6 +14493,43 @@
                 if (e.target === qnavBackdrop) closeMobileQuickNav();
             });
         }
+
+        // Silent first-gesture Web Audio unlock & pre-scheduling so tapping Play later starts in <20ms!
+        // (Skips file/folder picker triggers so mobile browser file-picker gestures are never disturbed.)
+        const warmUpAudioOnFirstGesture = (e) => {
+            if (state.audioInitialized) return;
+            const tgt = e?.target;
+            if (tgt && typeof tgt.closest === 'function') {
+                if (tgt.closest('input[type="file"], #welcomeOpenBtn, #welcomeFolderBtn, #loadScoreButton, #loadFolderButton, #mobileHeaderOpenBtn, #mobOpenFileBtn, #mobOpenFolderBtn, #mobQnavOpenFileBtn, #mobQnavOpenFolderBtn')) {
+                    return;
+                }
+            }
+            document.removeEventListener('pointerdown', warmUpAudioOnFirstGesture);
+            document.removeEventListener('keydown', warmUpAudioOnFirstGesture);
+            Tone.start().then(() => {
+                if (!state.audioInitialized) {
+                    try {
+                        const ctx = typeof Tone.getContext === 'function' ? Tone.getContext() : Tone.context;
+                        const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
+                        if (ctx && typeof ctx.lookAhead === 'number') {
+                            ctx.lookAhead = isMobile ? 0.09 : 0.07;
+                        }
+                    } catch (_) { /* ignore */ }
+                    ensureMasterAudioChain();
+                    state.audioInitialized = true;
+                    bindAudioDeviceAndContextRecovery();
+                }
+                if (state.scoreLoaded) {
+                    buildAllPartInstrumentsImmediate({ forceRebuild: false });
+                    if (!state.playbackPart) {
+                        scheduleToneParts();
+                    }
+                }
+                preloadRequiredInstrumentBuffers();
+            }).catch(() => { /* ignore until explicit Play gesture */ });
+        };
+        document.addEventListener('pointerdown', warmUpAudioOnFirstGesture, { passive: true });
+        document.addEventListener('keydown', warmUpAudioOnFirstGesture, { passive: true });
 
         // Bottom Thumb Action Bar
         bindClick('mobilePrevBarBtn', () => stepBar(-1));

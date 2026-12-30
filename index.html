@@ -5,7 +5,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>PYP — Prepare Your Part</title>
-    <link rel="stylesheet" href="style.css?v=20261230e">
+    <link rel="stylesheet" href="style.css?v=20261230f">
 
     <script src="https://cdn.jsdelivr.net/npm/tone@15.1.22/build/Tone.min.js" defer></script>
     <script src="https://cdn.jsdelivr.net/npm/opensheetmusicdisplay@latest/build/opensheetmusicdisplay.min.js" defer></script>
@@ -1038,13 +1038,28 @@
                     <button type="button" class="mob-qnav-tab active" id="mobQnavTabFiles">Scores</button>
                     <button type="button" class="mob-qnav-tab" id="mobQnavTabSections" hidden>Sections</button>
                 </div>
-                <button type="button" class="mob-qnav-close-btn" id="closeMobileQuickNavBtn" aria-label="Close quick switcher">×</button>
+                <div class="mob-qnav-header-actions">
+                    <div class="mob-qnav-step-inline" id="mobQnavStepRow" hidden>
+                        <button type="button" class="mob-qnav-step-btn" id="mobQnavPrevBtn" title="Previous" aria-label="Previous">
+                            <span aria-hidden="true">◀</span>
+                            <span class="mob-qnav-step-label" id="mobQnavPrevLabel">Prev</span>
+                        </button>
+                        <button type="button" class="mob-qnav-step-btn" id="mobQnavNextBtn" title="Next" aria-label="Next">
+                            <span class="mob-qnav-step-label" id="mobQnavNextLabel">Next</span>
+                            <span aria-hidden="true">▶</span>
+                        </button>
+                    </div>
+                    <button type="button" class="mob-qnav-close-btn" id="closeMobileQuickNavBtn" aria-label="Close quick switcher">×</button>
+                </div>
             </div>
-            <div class="mob-qnav-step-row" id="mobQnavStepRow" hidden>
-                <button type="button" class="mob-qnav-step-btn" id="mobQnavPrevBtn">◀ Previous</button>
-                <button type="button" class="mob-qnav-step-btn" id="mobQnavNextBtn">Next ▶</button>
+            <div class="mob-qnav-list-wrap" id="mobQnavListWrap">
+                <div class="mob-qnav-scroll-fade mob-qnav-scroll-fade-top" id="mobQnavFadeTop" aria-hidden="true" hidden></div>
+                <div class="mob-qnav-list" id="mobQnavList" role="listbox"></div>
+                <div class="mob-qnav-scroll-fade mob-qnav-scroll-fade-bottom" id="mobQnavFadeBottom" aria-hidden="true" hidden></div>
+                <button type="button" class="mob-qnav-scroll-more-btn" id="mobQnavScrollMoreBtn" hidden aria-label="Scroll down to see more items">
+                    <span id="mobQnavScrollMoreText">▾ Scroll for more</span>
+                </button>
             </div>
-            <div class="mob-qnav-list" id="mobQnavList" role="listbox"></div>
             <div class="mob-qnav-footer" id="mobQnavFilesFooter" hidden>
                 <button type="button" class="mob-qnav-foot-btn" id="mobQnavOpenFileBtn">+ Open File</button>
                 <button type="button" class="mob-qnav-foot-btn" id="mobQnavOpenFolderBtn">+ Upload Folder</button>
@@ -1055,9 +1070,9 @@
     <!-- Toast Notifications -->
     <div class="toast-container" id="toastContainer" aria-live="polite"></div>
 
-    <script src="Scores/scores-manifest.js?v=20261230e" defer></script>
-    <script src="ux_script.js?v=20261230e" defer></script>
-    <script src="pyp-script.js?v=20261230e" defer></script>
+    <script src="Scores/scores-manifest.js?v=20261230f" defer></script>
+    <script src="ux_script.js?v=20261230f" defer></script>
+    <script src="pyp-script.js?v=20261230f" defer></script>
 </body>
 
 </html>
