@@ -5,7 +5,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>PYP — Prepare Your Part</title>
-    <link rel="stylesheet" href="style.css?v=20261230f">
+    <link rel="stylesheet" href="style.css?v=20261230g">
 
     <script src="https://cdn.jsdelivr.net/npm/tone@15.1.22/build/Tone.min.js" defer></script>
     <script src="https://cdn.jsdelivr.net/npm/opensheetmusicdisplay@latest/build/opensheetmusicdisplay.min.js" defer></script>
@@ -418,62 +418,79 @@
             </button>
         </div>
 
-        <!-- Floating Viewport Quick-Controls (Score Full Screen toggle + Mobile Panel Openers + Play/Pause on the right) -->
+        <!-- Floating Viewport Quick-Controls (Mobile Bar Scrubber + Score Full Screen toggle + Mobile Panel Openers + Play/Pause on the right) -->
         <div class="viewport-floating-hud" id="viewportFloatingHud" hidden>
-            <button type="button" class="vp-hud-btn" id="viewportFloatingFsBtn" title="Toggle Score Full Screen (V)" aria-label="Toggle score full screen">
-                <svg class="icon-vp-expand" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <polyline points="15 3 21 3 21 9"></polyline>
-                    <polyline points="9 21 3 21 3 15"></polyline>
-                    <line x1="21" y1="3" x2="14" y2="10"></line>
-                    <line x1="3" y1="21" x2="10" y2="14"></line>
-                </svg>
-                <svg class="icon-vp-collapse" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden>
-                    <polyline points="4 14 10 14 10 20"></polyline>
-                    <polyline points="20 10 14 10 14 4"></polyline>
-                    <line x1="14" y1="10" x2="21" y2="3"></line>
-                    <line x1="3" y1="21" x2="10" y2="14"></line>
-                </svg>
-                <span class="vp-hud-label" id="viewportFloatingFsLabel">Score Full</span>
-            </button>
-            <button type="button" class="vp-hud-btn vp-hud-mobile-panel" id="viewportFloatingPartBtn" aria-label="Open part controls" aria-expanded="false" hidden>
-                <svg class="mob-panel-lead-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M9 18V5l12-2v13"></path>
-                    <circle cx="6" cy="18" r="3"></circle>
-                    <circle cx="18" cy="16" r="3"></circle>
-                </svg>
-                <span class="mob-panel-btn-text">
-                    <span class="mob-panel-part-prefix" id="viewportFloatingPartPrefix" hidden></span>
-                    <span class="mob-panel-part-suffix" id="viewportFloatingPartLabel">Part Controls</span>
-                </span>
-                <svg class="mob-panel-chevron" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <polyline points="18 15 12 9 6 15"></polyline>
-                </svg>
-            </button>
-            <button type="button" class="vp-hud-btn vp-hud-mobile-panel" id="viewportFloatingControlsBtn" aria-label="Open controls panel" aria-expanded="false" hidden>
-                <svg class="mob-panel-lead-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <line x1="4" y1="21" x2="4" y2="14"></line>
-                    <line x1="4" y1="10" x2="4" y2="3"></line>
-                    <line x1="12" y1="21" x2="12" y2="12"></line>
-                    <line x1="12" y1="8" x2="12" y2="3"></line>
-                    <line x1="20" y1="21" x2="20" y2="16"></line>
-                    <line x1="20" y1="12" x2="20" y2="3"></line>
-                    <line x1="1" y1="14" x2="7" y2="14"></line>
-                    <line x1="9" y1="8" x2="15" y2="8"></line>
-                    <line x1="17" y1="16" x2="23" y2="16"></line>
-                </svg>
-                <span>Controls</span>
-                <svg class="mob-panel-chevron" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <polyline points="18 15 12 9 6 15"></polyline>
-                </svg>
-            </button>
-            <button type="button" class="vp-hud-btn vp-hud-play" id="viewportFloatingPlayBtn" title="Play / Pause (Space)" aria-label="Play or pause" hidden>
-                <svg class="icon-play" viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
-                    <path d="M8 5v14l11-7z"></path>
-                </svg>
-                <svg class="icon-pause" viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true" hidden>
-                    <path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"></path>
-                </svg>
-            </button>
+            <div class="mob-bar-scrubber mob-bar-scrubber-dark" id="vpMobileScrubber" role="slider" aria-label="Swipe to scroll by bar" aria-valuemin="1" aria-valuemax="1" aria-valuenow="1" tabindex="0" hidden>
+                <span class="mob-scrub-end-num mob-scrub-curr" id="vpMobScrubCurr">1</span>
+                <div class="mob-scrub-track-zone" id="vpMobScrubZone">
+                    <div class="mob-scrub-rail">
+                        <div class="mob-scrub-loop-band" id="vpMobScrubLoop" hidden></div>
+                        <div class="mob-scrub-fill" id="vpMobScrubFill"></div>
+                        <div class="mob-scrub-thumb" id="vpMobScrubThumb"></div>
+                    </div>
+                    <div class="mob-scrub-callout" id="vpMobScrubCallout" hidden aria-hidden="true">
+                        <span class="mob-scrub-callout-bar" id="vpMobScrubCalloutBar">Bar 1</span>
+                        <span class="mob-scrub-callout-sec" id="vpMobScrubCalloutSec" hidden></span>
+                    </div>
+                </div>
+                <span class="mob-scrub-end-num mob-scrub-total" id="vpMobScrubTotal">1</span>
+            </div>
+            <div class="vp-hud-buttons-row">
+                <button type="button" class="vp-hud-btn" id="viewportFloatingFsBtn" title="Toggle Score Full Screen (V)" aria-label="Toggle score full screen">
+                    <svg class="icon-vp-expand" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <polyline points="15 3 21 3 21 9"></polyline>
+                        <polyline points="9 21 3 21 3 15"></polyline>
+                        <line x1="21" y1="3" x2="14" y2="10"></line>
+                        <line x1="3" y1="21" x2="10" y2="14"></line>
+                    </svg>
+                    <svg class="icon-vp-collapse" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden>
+                        <polyline points="4 14 10 14 10 20"></polyline>
+                        <polyline points="20 10 14 10 14 4"></polyline>
+                        <line x1="14" y1="10" x2="21" y2="3"></line>
+                        <line x1="3" y1="21" x2="10" y2="14"></line>
+                    </svg>
+                    <span class="vp-hud-label" id="viewportFloatingFsLabel">Score Full</span>
+                </button>
+                <button type="button" class="vp-hud-btn vp-hud-mobile-panel" id="viewportFloatingPartBtn" aria-label="Open part controls" aria-expanded="false" hidden>
+                    <svg class="mob-panel-lead-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M9 18V5l12-2v13"></path>
+                        <circle cx="6" cy="18" r="3"></circle>
+                        <circle cx="18" cy="16" r="3"></circle>
+                    </svg>
+                    <span class="mob-panel-btn-text">
+                        <span class="mob-panel-part-prefix" id="viewportFloatingPartPrefix" hidden></span>
+                        <span class="mob-panel-part-suffix" id="viewportFloatingPartLabel">Part Controls</span>
+                    </span>
+                    <svg class="mob-panel-chevron" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <polyline points="18 15 12 9 6 15"></polyline>
+                    </svg>
+                </button>
+                <button type="button" class="vp-hud-btn vp-hud-mobile-panel" id="viewportFloatingControlsBtn" aria-label="Open controls panel" aria-expanded="false" hidden>
+                    <svg class="mob-panel-lead-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <line x1="4" y1="21" x2="4" y2="14"></line>
+                        <line x1="4" y1="10" x2="4" y2="3"></line>
+                        <line x1="12" y1="21" x2="12" y2="12"></line>
+                        <line x1="12" y1="8" x2="12" y2="3"></line>
+                        <line x1="20" y1="21" x2="20" y2="16"></line>
+                        <line x1="20" y1="12" x2="20" y2="3"></line>
+                        <line x1="1" y1="14" x2="7" y2="14"></line>
+                        <line x1="9" y1="8" x2="15" y2="8"></line>
+                        <line x1="17" y1="16" x2="23" y2="16"></line>
+                    </svg>
+                    <span>Controls</span>
+                    <svg class="mob-panel-chevron" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <polyline points="18 15 12 9 6 15"></polyline>
+                    </svg>
+                </button>
+                <button type="button" class="vp-hud-btn vp-hud-play" id="viewportFloatingPlayBtn" title="Play / Pause (Space)" aria-label="Play or pause" hidden>
+                    <svg class="icon-play" viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
+                        <path d="M8 5v14l11-7z"></path>
+                    </svg>
+                    <svg class="icon-pause" viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true" hidden>
+                        <path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"></path>
+                    </svg>
+                </button>
+            </div>
         </div>
 
         <!-- Drag & Drop Overlay -->
@@ -501,7 +518,7 @@
             </div>
         </div>
 
-        <!-- Row 1: Full-Width Bar Timeline Scrubber -->
+        <!-- Row 1: Full-Width Bar Timeline Scrubber (Desktop) -->
         <div class="timeline-row">
             <span id="currentTimeDisplay" class="bar-badge current-bar-badge" title="Current Bar">Bar 1</span>
             <div class="slider-with-ticks" id="sliderWithTicks">
@@ -512,6 +529,23 @@
                     aria-label="Navigate score by bar" disabled>
             </div>
             <span id="totalTimeDisplay" class="bar-badge total-bar-badge" title="Total Bars">Bar 1</span>
+        </div>
+
+        <!-- Compact Mobile Finger-Swipe Bar Scrubber (shown on Mobile Portrait & Landscape; expands with big bar callout on swipe) -->
+        <div class="mob-bar-scrubber" id="mobileDockScrubber" role="slider" aria-label="Swipe to scroll by bar" aria-valuemin="1" aria-valuemax="1" aria-valuenow="1" tabindex="0">
+            <span class="mob-scrub-end-num mob-scrub-curr" id="mobDockScrubCurr">1</span>
+            <div class="mob-scrub-track-zone" id="mobDockScrubZone">
+                <div class="mob-scrub-rail">
+                    <div class="mob-scrub-loop-band" id="mobDockScrubLoop" hidden></div>
+                    <div class="mob-scrub-fill" id="mobDockScrubFill"></div>
+                    <div class="mob-scrub-thumb" id="mobDockScrubThumb"></div>
+                </div>
+                <div class="mob-scrub-callout" id="mobDockScrubCallout" hidden aria-hidden="true">
+                    <span class="mob-scrub-callout-bar" id="mobDockScrubCalloutBar">Bar 1</span>
+                    <span class="mob-scrub-callout-sec" id="mobDockScrubCalloutSec" hidden></span>
+                </div>
+            </div>
+            <span class="mob-scrub-end-num mob-scrub-total" id="mobDockScrubTotal">1</span>
         </div>
 
         <!-- Mobile Thumb Action Bar (shown only on mobile viewports; big >=46px touch targets, Play on the far right) -->
@@ -1070,9 +1104,9 @@
     <!-- Toast Notifications -->
     <div class="toast-container" id="toastContainer" aria-live="polite"></div>
 
-    <script src="Scores/scores-manifest.js?v=20261230f" defer></script>
-    <script src="ux_script.js?v=20261230f" defer></script>
-    <script src="pyp-script.js?v=20261230f" defer></script>
+    <script src="Scores/scores-manifest.js?v=20261230g" defer></script>
+    <script src="ux_script.js?v=20261230g" defer></script>
+    <script src="pyp-script.js?v=20261230g" defer></script>
 </body>
 
 </html>

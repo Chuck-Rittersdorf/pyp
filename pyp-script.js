@@ -5015,12 +5015,113 @@
         return randomPct;
     }
 
+    function getSectionBookmarkNameAtTicks(ticks) {
+        const bms = Array.isArray(state.scoreBookmarks) ? state.scoreBookmarks : [];
+        if (!bms.length || !state.barData.length) return '';
+        const barObj = getBarObjAtTicks(ticks);
+        const mIdx = barObj ? barObj.measureIndex : 0;
+        let matched = null;
+        for (let i = 0; i < bms.length; i++) {
+            if (bms[i].measureIndex <= mIdx) {
+                matched = bms[i];
+            } else {
+                break;
+            }
+        }
+        return matched ? (matched.name || '') : '';
+    }
+
+    function syncMobileBarScrubbers(ticks = state.currentTicks, { rawPctOverride = null } = {}) {
+        const hasScore = Boolean(state.scoreLoaded && state.barData.length > 0 && state.totalMusicalTicks > 0);
+        const totalBars = hasScore ? state.barData[state.barData.length - 1].barNumber : 1;
+        const currBarObj = hasScore ? getBarObjAtTicks(ticks) : null;
+        const currBarNum = currBarObj ? currBarObj.barNumber : 1;
+        const pct = typeof rawPctOverride === 'number'
+            ? Math.max(0, Math.min(100, rawPctOverride))
+            : (hasScore ? Math.max(0, Math.min(100, (ticks / state.totalMusicalTicks) * 100)) : 0);
+
+        const configs = [
+            {
+                rootId: 'mobileDockScrubber',
+                zoneId: 'mobDockScrubZone',
+                currId: 'mobDockScrubCurr',
+                totalId: 'mobDockScrubTotal',
+                calloutId: 'mobDockScrubCallout',
+                calloutBarId: 'mobDockScrubCalloutBar',
+                calloutSecId: 'mobDockScrubCalloutSec',
+                isFsOnly: false,
+            },
+            {
+                rootId: 'vpMobileScrubber',
+                zoneId: 'vpMobScrubZone',
+                currId: 'vpMobScrubCurr',
+                totalId: 'vpMobScrubTotal',
+                calloutId: 'vpMobScrubCallout',
+                calloutBarId: 'vpMobScrubCalloutBar',
+                calloutSecId: 'vpMobScrubCalloutSec',
+                isFsOnly: true,
+            },
+        ];
+
+        const barLabel = hasScore ? formatBarReadout(ticks) : 'Bar 1';
+        const secName = (hasScore && state.isMobileScrubbing) ? getSectionBookmarkNameAtTicks(ticks) : '';
+
+        for (const cfg of configs) {
+            const root = document.getElementById(cfg.rootId);
+            if (!root) continue;
+            if (cfg.isFsOnly) {
+                root.hidden = !state.viewportFullscreen || !state.scoreLoaded || !isMobileViewport();
+            }
+            root.classList.toggle('is-disabled', !hasScore);
+            root.style.setProperty('--scrub-pct', `${pct.toFixed(3)}%`);
+            root.setAttribute('aria-valuemin', '1');
+            root.setAttribute('aria-valuemax', String(totalBars));
+            root.setAttribute('aria-valuenow', String(currBarNum));
+            root.setAttribute('aria-valuetext', barLabel);
+
+            const currEl = document.getElementById(cfg.currId);
+            const totalEl = document.getElementById(cfg.totalId);
+            if (currEl) currEl.textContent = String(currBarNum);
+            if (totalEl) totalEl.textContent = String(totalBars);
+
+            if (root.classList.contains('is-scrubbing')) {
+                const zoneEl = document.getElementById(cfg.zoneId);
+                const calloutEl = document.getElementById(cfg.calloutId);
+                const calloutBarEl = document.getElementById(cfg.calloutBarId);
+                const calloutSecEl = document.getElementById(cfg.calloutSecId);
+                if (calloutBarEl) calloutBarEl.textContent = barLabel;
+                if (calloutSecEl) {
+                    calloutSecEl.hidden = !secName;
+                    calloutSecEl.textContent = secName;
+                }
+                if (calloutEl && zoneEl) {
+                    calloutEl.hidden = false;
+                    const zoneW = zoneEl.clientWidth || 240;
+                    const bubbleW = calloutEl.offsetWidth || 96;
+                    const thumbX = (pct / 100) * zoneW;
+                    // Clamp bubble horizontally so it never clips off the left or right edge of the phone screen
+                    const minCenter = Math.max(8, bubbleW * 0.5 - 24);
+                    const maxCenter = Math.min(zoneW - 8, zoneW - bubbleW * 0.5 + 24);
+                    const clampedCenter = minCenter <= maxCenter
+                        ? Math.max(minCenter, Math.min(maxCenter, thumbX))
+                        : zoneW * 0.5;
+                    const arrowPx = Math.max(12, Math.min(bubbleW - 12, (bubbleW * 0.5) + (thumbX - clampedCenter)));
+                    calloutEl.style.setProperty('--callout-left', `${clampedCenter.toFixed(1)}px`);
+                    calloutEl.style.setProperty('--callout-arrow-left', `${arrowPx.toFixed(1)}px`);
+                }
+            }
+        }
+    }
+
     function updateTimelineReadout(ticks) {
         if (dom.navigationSlider) {
             dom.navigationSlider.value = String(Math.round(ticks));
         }
         if (dom.currentTimeDisplay) {
             dom.currentTimeDisplay.textContent = formatBarReadout(ticks);
+        }
+        if (!state.isMobileScrubbing) {
+            syncMobileBarScrubbers(ticks);
         }
         updateActiveScoreBookmarkHighlight(ticks);
     }
@@ -5041,6 +5142,7 @@
         }
         renderBarTickMarks();
         updateLoopTrackHighlight();
+        syncMobileBarScrubbers(state.currentTicks);
     }
 
     function renderBarTickMarks() {
@@ -6021,18 +6123,33 @@
     }
 
     function updateLoopTrackHighlight() {
-        const el = dom.loopTrackHighlight;
-        if (!el) return;
-        if (!state.loopEnabled || !state.barData.length || state.totalMusicalTicks <= 0) {
-            el.hidden = true;
+        const showLoop = Boolean(state.loopEnabled && state.barData.length > 0 && state.totalMusicalTicks > 0);
+        const mobLoops = [
+            document.getElementById('mobDockScrubLoop'),
+            document.getElementById('vpMobScrubLoop'),
+        ];
+
+        if (!showLoop) {
+            if (dom.loopTrackHighlight) dom.loopTrackHighlight.hidden = true;
+            mobLoops.forEach((m) => { if (m) m.hidden = true; });
             return;
         }
+
         const { startTicks, endTicks } = getLoopBoundsTicks();
-        const leftPct = (startTicks / state.totalMusicalTicks) * 100;
-        const widthPct = Math.max(0.5, ((endTicks - startTicks) / state.totalMusicalTicks) * 100);
-        el.style.left = `calc(7px + (100% - 14px) * ${(leftPct / 100).toFixed(4)})`;
-        el.style.width = `calc((100% - 14px) * ${(widthPct / 100).toFixed(4)})`;
-        el.hidden = false;
+        const leftPct = Math.max(0, Math.min(100, (startTicks / state.totalMusicalTicks) * 100));
+        const widthPct = Math.max(0.6, Math.min(100 - leftPct, ((endTicks - startTicks) / state.totalMusicalTicks) * 100));
+
+        if (dom.loopTrackHighlight) {
+            dom.loopTrackHighlight.style.left = `calc(7px + (100% - 14px) * ${(leftPct / 100).toFixed(4)})`;
+            dom.loopTrackHighlight.style.width = `calc((100% - 14px) * ${(widthPct / 100).toFixed(4)})`;
+            dom.loopTrackHighlight.hidden = false;
+        }
+        mobLoops.forEach((m) => {
+            if (!m) return;
+            m.style.left = `${leftPct.toFixed(3)}%`;
+            m.style.width = `${widthPct.toFixed(3)}%`;
+            m.hidden = false;
+        });
     }
 
     function updateResetMixerVisibility() {
@@ -9511,6 +9628,7 @@
             state.isPlaying &&
             !state.mobileActiveSheet &&
             !state.mobileQuickNavOpen &&
+            !state.isMobileScrubbing &&
             isMobileViewport()
         );
         if (!shouldDimSoon) {
@@ -9601,6 +9719,9 @@
             dom.viewportFloatingFsLabel.textContent = state.viewportFullscreen
                 ? (isMobileViewport() ? 'Exit' : 'Exit Full')
                 : 'Score Full';
+        }
+        if (!state.isMobileScrubbing) {
+            syncMobileBarScrubbers(state.currentTicks);
         }
 
         const mobLoopBtn = document.getElementById('mobLoopBtn');
@@ -14530,6 +14651,142 @@
         };
         document.addEventListener('pointerdown', warmUpAudioOnFirstGesture, { passive: true });
         document.addEventListener('keydown', warmUpAudioOnFirstGesture, { passive: true });
+
+        // Mobile Bottom Finger-Swipe Bar Scrubbers (Normal View & Full Screen View)
+        const bindSingleMobileScrubber = (rootId, zoneId, calloutId) => {
+            const rootEl = document.getElementById(rootId);
+            const zoneEl = document.getElementById(zoneId);
+            const calloutEl = document.getElementById(calloutId);
+            if (!rootEl || !zoneEl) return;
+
+            let activePointerId = null;
+            let wasPlayingBeforeScrub = false;
+            let lastScrubBarStartTicks = 0;
+            let hideCalloutTimer = null;
+
+            const computeScrubPosition = (clientX) => {
+                const rect = zoneEl.getBoundingClientRect();
+                const w = Math.max(1, rect.width);
+                const frac = Math.max(0, Math.min(1, (clientX - rect.left) / w));
+                const rawTicks = frac * state.totalMusicalTicks;
+                const lastBar = state.barData[state.barData.length - 1];
+                const barObj = (frac >= 0.997 && lastBar)
+                    ? lastBar
+                    : (getBarObjAtTicks(rawTicks) || state.barData[0]);
+                const snappedBarTicks = barObj ? barObj.startTicks : Math.round(rawTicks);
+                return { frac, pct: frac * 100, snappedBarTicks };
+            };
+
+            const applyLiveScrubPreview = (clientX) => {
+                const { pct, snappedBarTicks } = computeScrubPosition(clientX);
+                lastScrubBarStartTicks = snappedBarTicks;
+                state.currentTicks = snappedBarTicks;
+                state.smoothTicks = snappedBarTicks;
+                if (dom.navigationSlider) {
+                    dom.navigationSlider.value = String(Math.round(snappedBarTicks));
+                }
+                if (dom.currentTimeDisplay) {
+                    dom.currentTimeDisplay.textContent = formatBarReadout(snappedBarTicks);
+                }
+                syncMobileBarScrubbers(snappedBarTicks, { rawPctOverride: pct });
+                const targetStep = getStepIndexAtTicks(snappedBarTicks);
+                moveCursorToStep(targetStep);
+                updateCameraForTicks(snappedBarTicks, 0, true);
+            };
+
+            zoneEl.addEventListener('pointerdown', (e) => {
+                if (!state.scoreLoaded || !state.barData.length || state.totalMusicalTicks <= 0) return;
+                if (e.pointerType === 'mouse' && e.button !== 0) return;
+                e.preventDefault();
+                e.stopPropagation();
+
+                if (hideCalloutTimer) {
+                    window.clearTimeout(hideCalloutTimer);
+                    hideCalloutTimer = null;
+                }
+
+                activePointerId = e.pointerId;
+                wasPlayingBeforeScrub = Boolean(state.isPlaying);
+                state.isMobileScrubbing = true;
+                state.isSliderDragging = true;
+                if (wasPlayingBeforeScrub) {
+                    pausePlayback(false);
+                }
+
+                rootEl.classList.add('is-scrubbing');
+                if (calloutEl) calloutEl.hidden = false;
+                wakeMobileHud();
+
+                if (typeof zoneEl.setPointerCapture === 'function') {
+                    try { zoneEl.setPointerCapture(e.pointerId); } catch (_) { /* ignore */ }
+                }
+
+                applyLiveScrubPreview(e.clientX);
+            });
+
+            zoneEl.addEventListener('pointermove', (e) => {
+                if (activePointerId === null || e.pointerId !== activePointerId) return;
+                e.preventDefault();
+                wakeMobileHud();
+                applyLiveScrubPreview(e.clientX);
+            });
+
+            const finishScrub = (e) => {
+                if (activePointerId === null || (e && e.pointerId !== undefined && e.pointerId !== activePointerId)) return;
+                const pid = activePointerId;
+                activePointerId = null;
+
+                if (typeof zoneEl.releasePointerCapture === 'function') {
+                    try {
+                        if (zoneEl.hasPointerCapture(pid)) zoneEl.releasePointerCapture(pid);
+                    } catch (_) { /* ignore */ }
+                }
+
+                if (e && typeof e.clientX === 'number' && e.type !== 'pointercancel') {
+                    const { snappedBarTicks } = computeScrubPosition(e.clientX);
+                    lastScrubBarStartTicks = snappedBarTicks;
+                }
+
+                const resumePlayback = wasPlayingBeforeScrub;
+                wasPlayingBeforeScrub = false;
+                state.isSliderDragging = false;
+                state.isMobileScrubbing = false;
+
+                seekToTicks(lastScrubBarStartTicks, { snapScroll: true, keepPlaying: false });
+                if (resumePlayback) {
+                    startPlayback();
+                }
+
+                // Brief 150ms settle so user clearly sees the landed Bar number before collapsing back to compact rail
+                hideCalloutTimer = window.setTimeout(() => {
+                    hideCalloutTimer = null;
+                    rootEl.classList.remove('is-scrubbing');
+                    if (calloutEl) calloutEl.hidden = true;
+                    syncMobileBarScrubbers(state.currentTicks);
+                    syncMobileHudAutoFade();
+                }, 150);
+            };
+
+            zoneEl.addEventListener('pointerup', finishScrub);
+            zoneEl.addEventListener('pointercancel', finishScrub);
+            zoneEl.addEventListener('lostpointercapture', finishScrub);
+
+            rootEl.addEventListener('keydown', (e) => {
+                if (!state.scoreLoaded || !state.barData.length) return;
+                if (e.key === 'ArrowLeft') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    stepBar(-1);
+                } else if (e.key === 'ArrowRight') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    stepBar(1);
+                }
+            });
+        };
+
+        bindSingleMobileScrubber('mobileDockScrubber', 'mobDockScrubZone', 'mobDockScrubCallout');
+        bindSingleMobileScrubber('vpMobileScrubber', 'vpMobScrubZone', 'vpMobScrubCallout');
 
         // Bottom Thumb Action Bar
         bindClick('mobilePrevBarBtn', () => stepBar(-1));
