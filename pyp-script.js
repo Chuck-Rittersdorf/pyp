@@ -44,6 +44,18 @@
         return result;
     }
 
+    function isMobileAudioPlatform() {
+        const ua = navigator.userAgent || '';
+        const isTouchMac = navigator.maxTouchPoints > 1 && /Macintosh|MacIntel/i.test(ua || navigator.platform || '');
+        return /Android|iPhone|iPad|iPod|Mobile/i.test(ua) || isTouchMac;
+    }
+
+    function isIosAudioPlatform() {
+        const ua = navigator.userAgent || '';
+        const isTouchMac = navigator.maxTouchPoints > 1 && /Macintosh|MacIntel/i.test(ua || navigator.platform || '');
+        return /iPhone|iPad|iPod/i.test(ua) || isTouchMac;
+    }
+
     const SALAMANDER_PIANO_URLS = buildUrlMap(CONFIG.SALAMANDER_BASE_URL, {
         'A0': 'A0.mp3', 'C1': 'C1.mp3', 'D#1': 'Ds1.mp3', 'F#1': 'Fs1.mp3',
         'A1': 'A1.mp3', 'C2': 'C2.mp3', 'D#2': 'Ds2.mp3', 'F#2': 'Fs2.mp3',
@@ -53,6 +65,15 @@
         'A5': 'A5.mp3', 'C6': 'C6.mp3', 'D#6': 'Ds6.mp3', 'F#6': 'Fs6.mp3',
         'A6': 'A6.mp3', 'C7': 'C7.mp3', 'D#7': 'Ds7.mp3', 'F#7': 'Fs7.mp3',
         'A7': 'A7.mp3', 'C8': 'C8.mp3',
+    });
+
+    // Leaner L3-cache-friendly mobile vocal/continuo piano map (16 samples across A1-D#6; 50% lower RAM & decode load on phones)
+    const SALAMANDER_PIANO_URLS_MOBILE = buildUrlMap(CONFIG.SALAMANDER_BASE_URL, {
+        'A1': 'A1.mp3', 'D#2': 'Ds2.mp3', 'A2': 'A2.mp3',
+        'C3': 'C3.mp3', 'D#3': 'Ds3.mp3', 'F#3': 'Fs3.mp3', 'A3': 'A3.mp3',
+        'C4': 'C4.mp3', 'D#4': 'Ds4.mp3', 'F#4': 'Fs4.mp3', 'A4': 'A4.mp3',
+        'C5': 'C5.mp3', 'D#5': 'Ds5.mp3', 'F#5': 'Fs5.mp3', 'A5': 'A5.mp3',
+        'D#6': 'Ds6.mp3',
     });
 
     // CC0 1.0 Public Domain — Versilian Community Sample Library (VCSL) French Baroque Harpsichord
@@ -77,6 +98,20 @@
         'C6':  'Harpsi2_Normal_C5_rr1_Main.m4a',
     });
 
+    const VCSL_HARPSICHORD_URLS_MOBILE = buildUrlMap(CONFIG.VCSL_HARPSICHORD_BASE_URL, {
+        'G#1': 'Harpsi2_Normal_G%230_rr1_Main.m4a',
+        'C2':  'Harpsi2_Normal_C1_rr1_Main.m4a',
+        'G#2': 'Harpsi2_Normal_G%231_rr1_Main.m4a',
+        'C3':  'Harpsi2_Normal_C2_rr1_Main.m4a',
+        'G#3': 'Harpsi2_Normal_G%232_rr1_Main.m4a',
+        'C4':  'Harpsi2_Normal_C3_rr1_Main.m4a',
+        'F#4': 'Harpsi2_Normal_F%233_rr1_Main.m4a',
+        'C5':  'Harpsi2_Normal_C4_rr1_Main.m4a',
+        'E5':  'Harpsi2_Normal_E4_rr1_Main.m4a',
+        'G#5': 'Harpsi2_Normal_G%234_rr1_Main.m4a',
+        'C6':  'Harpsi2_Normal_C5_rr1_Main.m4a',
+    });
+
     /**
      * Instrument Catalog
      * Contains the core rehearsal instruments:
@@ -89,8 +124,11 @@
             id: 'piano',
             label: 'Grand Piano',
             urls: SALAMANDER_PIANO_URLS,
+            mobileUrls: SALAMANDER_PIANO_URLS_MOBILE,
             release: 0.85,
+            mobileRelease: 0.30,
             attack: 0.005,
+            mobileAttack: 0.010,
             volumeDb: -1,
             durationFactor: 0.95,
             synthFamily: 'piano',
@@ -99,8 +137,11 @@
             id: 'harpsichord',
             label: 'Harpsichord',
             urls: VCSL_HARPSICHORD_URLS,
+            mobileUrls: VCSL_HARPSICHORD_URLS_MOBILE,
             release: 0.35,
+            mobileRelease: 0.18,
             attack: 0.004,
+            mobileAttack: 0.009,
             volumeDb: -3,
             durationFactor: 0.94,
             synthFamily: 'harpsichord',
@@ -1121,24 +1162,65 @@
         return Math.pow(clamped / 100, 1.8);
     }
 
+    /**
+     * Configures Tone.js on mobile (Android Pixel / iOS) to use a deep, glitch-free 'playback' hardware
+     * AudioContext buffer (~50-80ms AAudio playback ringbuffer instead of the fragile ~3ms 'interactive'
+     * fast-track buffer that underruns under polyphonic sample resampling) with 220ms scheduling lookAhead.
+     * Must run BEFORE any Tone.ToneAudioBuffers or Tone nodes are instantiated.
+     */
+    function initMobilePlaybackAudioContextOnce() {
+        if (state._mobileToneCtxConfigured || state.audioInitialized) return;
+        state._mobileToneCtxConfigured = true;
+        if (!isMobileAudioPlatform()) return;
+        if (typeof Tone === 'undefined' || typeof Tone.Context !== 'function' || typeof Tone.setContext !== 'function') return;
+        try {
+            const playbackCtx = new Tone.Context({
+                latencyHint: 'playback',
+                lookAhead: 0.22,
+                updateInterval: 0.035,
+            });
+            Tone.setContext(playbackCtx);
+        } catch (err) {
+            console.warn('[PYP] Mobile playback AudioContext setup fallback:', err);
+        }
+    }
+
+    function getLiveSampleUrlsForPatch(def) {
+        if (!def || !def.urls) return null;
+        return (isMobileAudioPlatform() && def.mobileUrls) ? def.mobileUrls : def.urls;
+    }
+
     function ensureMasterAudioChain() {
+        initMobilePlaybackAudioContextOnce();
         if (state.masterGain) return;
-        // Use a single smooth native Web Audio DynamicsCompressor (via Tone.Compressor) with clean input headroom
-        // instead of chaining Tone.Compressor -> Tone.Limiter (Tone.Limiter adds an extra lookahead delay node
-        // and fast brickwall modulation that can cause subtle ticks/crackles on mobile CPU threads).
+
+        // Zero-latency C1-continuous soft-saturation ceiling (linear up to +/-0.78, smooth tanh ceiling at +/-0.96)
+        // guarantees multi-part chord transients can NEVER exceed 0 dBFS and hard-clip/crack on Android AAudio.
+        state.masterSoftClipper = new Tone.WaveShaper((x) => {
+            const knee = 0.78;
+            const ceiling = 0.96;
+            const ax = Math.abs(x);
+            if (ax <= knee) return x;
+            const span = ceiling - knee;
+            const shaped = knee + span * Math.tanh((ax - knee) / span);
+            return x < 0 ? -shaped : shaped;
+        }, 4096).toDestination();
+
         state.masterCompressor = new Tone.Compressor({
-            threshold: -14,
-            ratio: 3.5,
-            attack: 0.012,
-            release: 0.25,
+            threshold: -16,
+            ratio: 5.0,
+            attack: 0.0025,
+            release: 0.22,
             knee: 12,
-        }).toDestination();
-        state.masterGain = new Tone.Gain(state.masterMuted ? 0 : masterVolumeToGain(state.masterVolume) * 0.85).connect(state.masterCompressor);
+        }).connect(state.masterSoftClipper);
+
+        const headroomScale = isMobileAudioPlatform() ? 0.72 : 0.85;
+        state.masterGain = new Tone.Gain(state.masterMuted ? 0 : masterVolumeToGain(state.masterVolume) * headroomScale).connect(state.masterCompressor);
 
         state.metronomeGain = new Tone.Gain(0.45).connect(state.masterGain);
         state.metronomeSynth = new Tone.Synth({
             oscillator: { type: 'triangle' },
-            envelope: { attack: 0.002, decay: 0.045, sustain: 0, release: 0.02 },
+            envelope: { attack: 0.003, decay: 0.045, sustain: 0, release: 0.02 },
         }).connect(state.metronomeGain);
     }
 
@@ -1147,8 +1229,10 @@
      * Multiple parts sharing the same patch reuse the single cached buffer set.
      */
     async function loadInstrumentBuffersOnce(patchId) {
+        initMobilePlaybackAudioContextOnce();
         const def = INSTRUMENT_CATALOG[patchId] || INSTRUMENT_CATALOG.piano;
-        if (!def.urls) return null; // Synth-only instrument (e.g. wave)
+        const liveUrls = getLiveSampleUrlsForPatch(def);
+        if (!liveUrls) return null; // Synth-only instrument (e.g. wave)
         if (state.instrumentBuffers[patchId]) return state.instrumentBuffers[patchId];
         if (state.instrumentFailed[patchId]) return null;
         if (state.instrumentLoadPromises[patchId]) return state.instrumentLoadPromises[patchId];
@@ -1165,7 +1249,7 @@
             }, 14000);
 
             const buffers = new Tone.ToneAudioBuffers({
-                urls: def.urls,
+                urls: liveUrls,
                 baseUrl: '',
                 onload: () => {
                     if (!settled) {
@@ -1295,30 +1379,32 @@
             targetDest = part.filterNode;
         }
 
-        if (def.urls && cachedBuffers && !state.instrumentFailed[patchId]) {
+        const liveUrls = getLiveSampleUrlsForPatch(def);
+        const isMob = isMobileAudioPlatform();
+        if (liveUrls && cachedBuffers && !state.instrumentFailed[patchId]) {
             const bufferMap = {};
-            for (const noteName of Object.keys(def.urls)) {
+            for (const noteName of Object.keys(liveUrls)) {
                 if (cachedBuffers.has(noteName)) {
                     bufferMap[noteName] = cachedBuffers.get(noteName);
                 }
             }
             part.instrument = new Tone.Sampler({
                 urls: bufferMap,
-                attack: def.attack ?? 0.006,
-                release: def.release ?? 0.5,
+                attack: isMob ? (def.mobileAttack ?? 0.010) : (def.attack ?? 0.006),
+                release: isMob ? (def.mobileRelease ?? 0.28) : (def.release ?? 0.5),
                 volume: def.volumeDb ?? -2,
             }).connect(targetDest);
             part._usingTemporaryFallback = false;
         } else {
             part.instrument = createFallbackSynth(def.synthFamily, targetDest);
-            part._usingTemporaryFallback = Boolean(def.urls && !state.instrumentFailed[patchId]);
+            part._usingTemporaryFallback = Boolean(liveUrls && !state.instrumentFailed[patchId]);
         }
     }
 
     /**
      * Builds audio nodes immediately for all parts without waiting on network downloads:
      * uses decoded Tone.Sampler buffers when already cached, or a zero-latency fallback synth
-     * that hot-swaps automatically to Tone.Sampler as soon as background sample loading finishes.
+     * that upgrades cleanly when paused/restarted once background sample loading finishes.
      */
     function buildAllPartInstrumentsImmediate({ forceRebuild = false } = {}) {
         if (!state.audioInitialized) return;
@@ -1334,14 +1420,17 @@
                 createInstrumentNodeForPart(part);
             }
         }
+        state.pendingSamplerUpgrade = false;
         applyAllPartGains(true);
     }
 
     /**
      * Preloads and decodes instrument multi-samples in the background (can run right on score load
-     * before any Play gesture!) and hot-swaps any temporary fallback synths once ready.
+     * before any Play gesture!). Never tears down/disposes active instruments mid-playback so ongoing
+     * phrases never pop or hitch on mobile.
      */
     function preloadRequiredInstrumentBuffers() {
+        initMobilePlaybackAudioContextOnce();
         const partList = Object.values(state.parts);
         const uniquePatches = partList.length > 0
             ? [...new Set(partList.map((p) => p.patchId || 'piano'))]
@@ -1350,6 +1439,11 @@
         const tasks = uniquePatches.map((pid) =>
             loadInstrumentBuffersOnce(pid).then((bufs) => {
                 if (bufs && state.audioInitialized) {
+                    if (state.isPlaying) {
+                        // Defer node swap until pause/seek/stop so live ringing voices are never disposed mid-note
+                        state.pendingSamplerUpgrade = true;
+                        return bufs;
+                    }
                     let swapped = false;
                     for (const p of Object.values(state.parts)) {
                         if ((p.patchId || 'piano') === pid && (!p.instrument || p._usingTemporaryFallback)) {
@@ -1497,7 +1591,8 @@
     }
 
     function applyMasterVolume() {
-        const gainVal = state.masterMuted ? 0 : masterVolumeToGain(state.masterVolume) * 0.85;
+        const headroomScale = isMobileAudioPlatform() ? 0.72 : 0.85;
+        const gainVal = state.masterMuted ? 0 : masterVolumeToGain(state.masterVolume) * headroomScale;
         if (state.masterGain) {
             state.masterGain.gain.rampTo(gainVal, 0.02);
         }
@@ -1519,8 +1614,9 @@
         const partList = Object.values(state.parts);
         const anySoloed = partList.some((p) => p.soloed);
         const activeCount = partList.filter((p) => !p.muted && (!anySoloed || p.soloed) && p.volume > 0).length;
-        // Prevent 12-15 part full-orchestral scores (like BWV 248) from overloading/clipping mobile speakers on tutti passages
-        const ensembleHeadroom = activeCount > 6 ? Math.sqrt(6 / activeCount) : 1.0;
+        // Smooth polyphonic bus headroom starting at 3+ active parts (prevents 4-5 part choir + continuo tutti chords from clipping DACs)
+        const refParts = isMobileAudioPlatform() ? 2.4 : 4.0;
+        const ensembleHeadroom = activeCount > refParts ? Math.sqrt(refParts / activeCount) : 1.0;
 
         for (const part of partList) {
             let effective = volumePercentToGain(part.volume) * ensembleHeadroom;
@@ -1810,11 +1906,15 @@
             }
         } catch (_) { /* ignore */ }
 
-        const focusAudio = getOrCreateAudioFocusElement();
-        if (focusAudio && focusAudio.paused) {
-            const p = focusAudio.play();
-            if (p && typeof p.catch === 'function') {
-                p.catch(() => { /* ignore autoplay policy if outside gesture */ });
+        // Only run the silent <audio loop> element on iOS (to play Web Audio when the iPhone hardware mute switch is on);
+        // on Android (e.g. Pixel), latencyHint:'playback' already uses the media stream and avoiding an 8kHz 1s loop eliminates resampler/seek ticks!
+        if (isIosAudioPlatform()) {
+            const focusAudio = getOrCreateAudioFocusElement();
+            if (focusAudio && focusAudio.paused) {
+                const p = focusAudio.play();
+                if (p && typeof p.catch === 'function') {
+                    p.catch(() => { /* ignore autoplay policy if outside gesture */ });
+                }
             }
         }
         startBluetoothKeepAlive();
@@ -1991,14 +2091,14 @@
                     }
                 } catch (_) { /* ignore */ }
 
+                initMobilePlaybackAudioContextOnce();
+                const isMob = isMobileAudioPlatform();
                 if (!state.audioInitialized) {
                     await Tone.start();
-                    // Tighter 90ms mobile lookAhead reduces Play-tap startup latency while keeping glitch-free headroom
                     try {
                         const ctx = typeof Tone.getContext === 'function' ? Tone.getContext() : Tone.context;
-                        const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
                         if (ctx && typeof ctx.lookAhead === 'number') {
-                            ctx.lookAhead = isMobile ? 0.09 : 0.07;
+                            ctx.lookAhead = isMob ? 0.22 : 0.08;
                         }
                     } catch (_) { /* ignore */ }
                     ensureMasterAudioChain();
@@ -2008,8 +2108,7 @@
                     await keepAudioContextAlive(false);
                 }
 
-                // Kick off / join background sample preload, waiting at most 160ms so Play NEVER stalls for seconds on mobile!
-                // Any sample patch still downloading after 160ms starts playing immediately via fallback synth and hot-swaps once decoded.
+                // Wait briefly for in-flight background sample preloads so decoding doesn't compete with active playback on mobile CPUs
                 const partsList = Object.values(state.parts);
                 const anyMissingBuffer = partsList.some((p) => {
                     const pid = p.patchId || 'piano';
@@ -2021,7 +2120,7 @@
                     const bgPreload = preloadRequiredInstrumentBuffers();
                     await Promise.race([
                         bgPreload,
-                        new Promise((resolve) => window.setTimeout(resolve, 160)),
+                        new Promise((resolve) => window.setTimeout(resolve, isMob ? 450 : 180)),
                     ]);
                 }
 
@@ -2257,19 +2356,46 @@
             velocity: n.velocity,
         }));
 
+        const isMobAudio = isMobileAudioPlatform();
+
         state.playbackPart = new Tone.Part((audioTime, ev) => {
             if (state.masterMuted || state.masterVolume <= 0) return;
             const part = state.parts[ev.partId];
             if (!part || !part.instrument || part.muted || part.volume <= 0) return;
 
-            const partList = Object.values(state.parts);
             let anySoloed = false;
             let anyHighlighted = false;
-            for (let i = 0; i < partList.length; i++) {
-                if (partList[i].soloed) anySoloed = true;
-                if (partList[i].highlighted) anyHighlighted = true;
+            for (const pid in state.parts) {
+                const p = state.parts[pid];
+                if (p) {
+                    if (p.soloed) anySoloed = true;
+                    if (p.highlighted) anyHighlighted = true;
+                }
             }
             if (anySoloed && !part.soloed) return;
+
+            // On mobile, cap concurrent overlapping resampled voices per part (4 vocal, 7 keyboard/continuo)
+            // using a smooth 20ms fade-out on the oldest buffer source so dense baroque runs never overload mobile DSP
+            if (isMobAudio && part.instrument._activeSources && typeof part.instrument._activeSources.forEach === 'function') {
+                const maxVoices = part.isKeyboard ? 7 : 4;
+                let activeCount = 0;
+                let oldestSrc = null;
+                part.instrument._activeSources.forEach((arr) => {
+                    if (Array.isArray(arr)) {
+                        for (let k = 0; k < arr.length; k++) {
+                            const s = arr[k];
+                            if (s && s.state !== 'stopped') {
+                                activeCount++;
+                                if (!oldestSrc) oldestSrc = s;
+                            }
+                        }
+                    }
+                });
+                if (activeCount >= maxVoices && oldestSrc) {
+                    try { oldestSrc.fadeOut = 0.020; } catch (_) { /* ignore */ }
+                    try { oldestSrc.stop(audioTime + 0.004); } catch (_) { /* ignore */ }
+                }
+            }
 
             const def = INSTRUMENT_CATALOG[part.patchId] || INSTRUMENT_CATALOG.piano;
 
@@ -2283,11 +2409,11 @@
             const durationSec = Math.max(0.05, rawDurSec * durFactor);
 
             // Enhance articulation contrast when a part is highlighted ('H'),
-            // and gently tame ultra-fast 32nd/64th-note written-out trills & timpani rolls (e.g. in BWV 248) so overlapping release tails don't clip
+            // and gently tame ultra-fast 32nd/64th-note written-out trills & timpani rolls so overlapping release tails don't clip
             const rapidOrnamentScale = ev.durationWhole <= 0.035 ? 0.68 : 1.0;
             const noteVel = (part.highlighted
-                ? Math.min(1, ev.velocity * 1.15)
-                : (anyHighlighted ? ev.velocity * 0.72 : ev.velocity)) * rapidOrnamentScale;
+                ? Math.min(0.95, ev.velocity * 1.10)
+                : (anyHighlighted ? ev.velocity * 0.70 : ev.velocity * 0.88)) * rapidOrnamentScale;
 
             try {
                 part.instrument.triggerAttackRelease(freqHz, durationSec, audioTime, noteVel);
@@ -4074,6 +4200,7 @@
     // ===========================================
 
     function updateContinuousHorizontalPadding(resetForRender = false) {
+        state._camMetricsCache = null;
         const box = dom.scoreDisplayArea;
         const track = box ? box.querySelector('.osmd-score-track') : null;
         const inner = box ? box.querySelector('.osmd-score-inner') : null;
@@ -4263,8 +4390,27 @@
                 return;
             }
 
-            const viewportW = box.clientWidth;
-            const maxScrollX = Math.max(0, box.scrollWidth - viewportW);
+            // Cache scroll dimensions during active playback so 120Hz animation frames on mobile never trigger
+            // synchronous DOM reflows after writing cursorEl.style.left!
+            let camMetrics = (!snap && state.isPlaying) ? state._camMetricsCache : null;
+            if (!camMetrics || camMetrics.boxEl !== box) {
+                const vw = box.clientWidth;
+                const innerEl = box.querySelector('.osmd-score-inner');
+                camMetrics = {
+                    boxEl: box,
+                    innerEl,
+                    viewportW: vw,
+                    maxScrollX: Math.max(0, box.scrollWidth - vw),
+                    innerScrollW: innerEl ? innerEl.scrollWidth : 0,
+                    isMob: isMobileAudioPlatform(),
+                };
+                if (state.isPlaying) {
+                    state._camMetricsCache = camMetrics;
+                }
+            }
+
+            const viewportW = camMetrics.viewportW;
+            const maxScrollX = camMetrics.maxScrollX;
             const anchorOffset = viewportW * CONFIG.CONTINUOUS_CURSOR_ANCHOR_X;
             let desiredX = Math.max(0, Math.min(maxScrollX, (state.continuousPadX + interpX) - anchorOffset));
 
@@ -4292,17 +4438,17 @@
             }
 
             const intScroll = Math.round(state.cameraScrollX);
-            if (box.scrollLeft !== intScroll) {
+            if (state._lastAppliedScrollLeft !== intScroll) {
                 box.scrollLeft = intScroll;
+                state._lastAppliedScrollLeft = intScroll;
             }
 
-            // Sub-pixel GPU transform compensation eliminates 1px integer scrollLeft stepping
-            // on normal-length scores; skip on ultra-wide SVGs (>12,000 px) so browsers never
-            // promote the full SVG into an oversized GPU texture that clips past max texture width.
-            const inner = box.querySelector('.osmd-score-inner');
+            // Skip sub-pixel SVG translate3d on mobile (High-DPI 120Hz phones scroll integer scrollLeft in hardware compositor
+            // with zero SVG re-rasterization, freeing massive GPU/CPU headroom for glitch-free Web Audio!).
+            const inner = camMetrics.innerEl;
             if (inner) {
-                if (state.isPlaying && inner.scrollWidth <= 12000) {
-                    const residual = state.cameraScrollX - box.scrollLeft;
+                if (state.isPlaying && !camMetrics.isMob && camMetrics.innerScrollW <= 12000) {
+                    const residual = state.cameraScrollX - intScroll;
                     inner.style.transform = `translate3d(${-residual.toFixed(3)}px, 0, 0)`;
                 } else if (inner.style.transform) {
                     inner.style.transform = '';
@@ -4310,12 +4456,11 @@
             }
 
             // Vertical scroll in Continuous View:
-            // - When a part has Center ('C') selected, center that part's staff.
-            // - Otherwise leave box.scrollTop untouched on single-row scores so users can scroll vertically
-            //   without rubberbanding, EXCEPT if a very long score wrapped onto multiple vertical systems
-            //   and the cursor moved to a different system (or jumped off-screen).
+            // Skip redundant per-frame layout reads during playback when single-system vertical centering is already locked!
             if (state.centeredStaffBands && state.centeredStaffBands.length > 0) {
-                updateVerticalCenteringForHighlight(snap, dt);
+                if (snap || state.centeredStaffBands.length > 1) {
+                    updateVerticalCenteringForHighlight(snap, dt);
+                }
             } else {
                 const track = box.querySelector('.osmd-score-track');
                 const padTop = track ? (parseFloat(track.style.paddingTop) || 0) : 0;
@@ -4656,6 +4801,12 @@
         }
         updateTimelineReadout(startTicks);
 
+        state._camMetricsCache = null;
+        state._lastAppliedScrollLeft = null;
+        if (state.pendingSamplerUpgrade) {
+            buildAllPartInstrumentsImmediate({ forceRebuild: false });
+        }
+
         Tone.Transport.pause();
         ensureTonePartsScheduled();
         highlightStepNotes(state.currentStepIndex);
@@ -4693,8 +4844,12 @@
         const inner = dom.scoreDisplayArea ? dom.scoreDisplayArea.querySelector('.osmd-score-inner') : null;
         if (inner) inner.style.transform = '';
 
+        state._camMetricsCache = null;
         releaseAllInstruments();
         clearAllNoteHighlights();
+        if (state.pendingSamplerUpgrade) {
+            buildAllPartInstrumentsImmediate({ forceRebuild: false });
+        }
 
         if (updateUI) {
             updatePlayPauseButtonUI();
@@ -5114,16 +5269,28 @@
     }
 
     function updateTimelineReadout(ticks) {
+        const barLabel = formatBarReadout(ticks);
+        const barChanged = barLabel !== state._lastTimelineBarLabel;
+        const nowMs = performance.now();
+        // During 120Hz mobile playback, throttle range-slider & CSS custom-property mutations to ~18Hz unless the bar changed!
+        if (state.isPlaying && !state.isSliderDragging && !barChanged && state._lastTimelineDomMs && (nowMs - state._lastTimelineDomMs) < 55) {
+            return;
+        }
+        state._lastTimelineDomMs = nowMs;
+        state._lastTimelineBarLabel = barLabel;
+
         if (dom.navigationSlider) {
             dom.navigationSlider.value = String(Math.round(ticks));
         }
-        if (dom.currentTimeDisplay) {
-            dom.currentTimeDisplay.textContent = formatBarReadout(ticks);
+        if (dom.currentTimeDisplay && dom.currentTimeDisplay.textContent !== barLabel) {
+            dom.currentTimeDisplay.textContent = barLabel;
         }
         if (!state.isMobileScrubbing) {
             syncMobileBarScrubbers(ticks);
         }
-        updateActiveScoreBookmarkHighlight(ticks);
+        if (barChanged || !state.isPlaying) {
+            updateActiveScoreBookmarkHighlight(ticks);
+        }
     }
 
     function setupTimelineUI() {
@@ -14627,13 +14794,13 @@
             }
             document.removeEventListener('pointerdown', warmUpAudioOnFirstGesture);
             document.removeEventListener('keydown', warmUpAudioOnFirstGesture);
+            initMobilePlaybackAudioContextOnce();
             Tone.start().then(() => {
                 if (!state.audioInitialized) {
                     try {
                         const ctx = typeof Tone.getContext === 'function' ? Tone.getContext() : Tone.context;
-                        const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
                         if (ctx && typeof ctx.lookAhead === 'number') {
-                            ctx.lookAhead = isMobile ? 0.09 : 0.07;
+                            ctx.lookAhead = isMobileAudioPlatform() ? 0.22 : 0.08;
                         }
                     } catch (_) { /* ignore */ }
                     ensureMasterAudioChain();
@@ -14951,6 +15118,7 @@
     // ===========================================
 
     document.addEventListener('DOMContentLoaded', () => {
+        initMobilePlaybackAudioContextOnce();
         applyMasterVolume();
         updateTempoReadoutUI();
         setScoreControlsEnabled(false);
