@@ -4200,20 +4200,82 @@ kbd {
         font-size: 17px;
     }
 
-    .mobile-title-wrap {
+    .mobile-title-jump-btn {
         flex: 1 1 auto;
         min-width: 0;
-        overflow: hidden;
+        min-height: 40px;
+        padding: 3px 8px;
+        border: 1.5px solid transparent;
+        border-radius: 11px;
+        background: transparent;
+        color: #0F172A;
+        font-family: var(--font-sans);
+        text-align: left;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        cursor: default;
+        transition: background-color 0.14s ease, border-color 0.14s ease;
+    }
+
+    .mobile-title-jump-btn.has-jump-targets {
+        background: #F1F5F9;
+        border-color: #CBD5E1;
+        cursor: pointer;
+    }
+
+    .mobile-title-jump-btn.has-jump-targets:active,
+    .mobile-title-jump-btn.has-jump-targets[aria-expanded="true"] {
+        background: #EFF6FF;
+        border-color: #60A5FA;
+    }
+
+    .mobile-title-stack {
+        flex: 1 1 auto;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        line-height: 1.15;
     }
 
     .mobile-score-title {
         display: block;
-        font-size: 14.5px;
+        font-size: 14px;
         font-weight: 700;
         color: #0F172A;
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
+    }
+
+    .mobile-jump-subtitle {
+        display: block;
+        font-size: 11.5px;
+        font-weight: 700;
+        color: var(--primary, #0F62FE);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        margin-top: 1px;
+    }
+
+    .mobile-jump-subtitle[hidden] {
+        display: none !important;
+    }
+
+    .mobile-jump-chevron {
+        flex-shrink: 0;
+        color: #475569;
+        transition: transform 0.16s ease;
+    }
+
+    .mobile-jump-chevron[hidden] {
+        display: none !important;
+    }
+
+    .mobile-title-jump-btn[aria-expanded="true"] .mobile-jump-chevron {
+        transform: rotate(180deg);
+        color: var(--primary, #0F62FE);
     }
 
     .mobile-top-btn {
@@ -4298,16 +4360,9 @@ kbd {
         flex-shrink: 0;
     }
 
-    /* Bigger on-score tap targets: Bookmarks, "This is my part", Skip pill */
+    /* Free vertical space on mobile: XML bookmarks live inside the 1-tap Header Pill & Full Screen Jump button */
     .score-bookmarks-bar {
-        padding: 6px 10px;
-        min-height: 44px;
-    }
-
-    .score-bookmark-btn {
-        min-height: 34px;
-        padding: 5px 12px;
-        font-size: 13px;
+        display: none !important;
     }
 
     .staff-my-part-btn {
@@ -4487,14 +4542,44 @@ kbd {
         display: inline-flex;
     }
 
+    body.viewport-fullscreen .vp-hud-mobile-panel[hidden] {
+        display: none !important;
+    }
+
+    body.viewport-fullscreen .vp-hud-jump-btn {
+        background: rgba(59, 130, 246, 0.28);
+        border-color: rgba(147, 197, 253, 0.65);
+        color: #EFF6FF;
+    }
+
     body.viewport-fullscreen .vp-hud-mobile-panel.has-my-part {
         background: rgba(245, 158, 11, 0.28);
         border-color: rgba(251, 191, 36, 0.72);
         color: #FEF3C7;
+        max-width: 108px;
+    }
+
+    body.viewport-fullscreen .vp-hud-mobile-panel span {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
     }
 
     body.viewport-fullscreen .vp-hud-label {
         display: inline;
+    }
+
+    /* On narrow portrait phones, keep Full Screen exit button compact icon-only when Jump button is visible so all 5 pills fit cleanly */
+    @media (max-width: 440px) {
+        body.viewport-fullscreen.mob-has-jump-hud .vp-hud-label {
+            display: none;
+        }
+
+        body.viewport-fullscreen.mob-has-jump-hud #viewportFloatingFsBtn {
+            width: 44px;
+            padding: 0;
+            justify-content: center;
+        }
     }
 
     /* Larger welcome screen CTA buttons on mobile */
@@ -4555,4 +4640,115 @@ kbd {
     .mobile-sheet-card {
         max-height: 92dvh;
     }
+}
+
+/* ===========================================
+   MOBILE QUICK JUMP SHEET (SECTIONS & SCORES)
+   =========================================== */
+
+.mob-jump-tabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    padding: 10px 16px 0;
+    flex-shrink: 0;
+}
+
+.mob-jump-tabs[hidden] {
+    display: none !important;
+}
+
+.mob-jump-tab {
+    min-height: 44px;
+    border-radius: 12px;
+    border: 1.5px solid #CBD5E1;
+    background: #F1F5F9;
+    color: #475569;
+    font-family: var(--font-sans);
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.mob-jump-tab.active {
+    background: var(--primary, #0F62FE);
+    border-color: var(--primary, #0F62FE);
+    color: #FFFFFF;
+    box-shadow: 0 2px 6px rgba(15, 98, 254, 0.26);
+}
+
+.mob-jump-prev-next-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+}
+
+.mob-jump-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.mob-jump-folder-heading {
+    font-size: 11.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: #64748B;
+    padding: 6px 2px 2px;
+}
+
+.mob-jump-item {
+    width: 100%;
+    min-height: 48px;
+    padding: 10px 14px;
+    border-radius: 13px;
+    border: 1.5px solid #CBD5E1;
+    background: #FFFFFF;
+    color: #0F172A;
+    font-family: var(--font-sans);
+    font-size: 15px;
+    font-weight: 600;
+    text-align: left;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    cursor: pointer;
+    transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+
+.mob-jump-item:active {
+    background: #F1F5F9;
+}
+
+.mob-jump-item.active {
+    background: #EFF6FF;
+    border-color: var(--primary, #0F62FE);
+    color: #1D4ED8;
+    font-weight: 700;
+}
+
+.mob-jump-item-title {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.mob-jump-item-meta {
+    flex-shrink: 0;
+    font-size: 12.5px;
+    font-weight: 700;
+    color: #64748B;
+    background: #F1F5F9;
+    padding: 3px 9px;
+    border-radius: 999px;
+}
+
+.mob-jump-item.active .mob-jump-item-meta {
+    background: var(--primary, #0F62FE);
+    color: #FFFFFF;
 }

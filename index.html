@@ -5,7 +5,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>PYP — Prepare Your Part</title>
-    <link rel="stylesheet" href="style.css?v=20261230b">
+    <link rel="stylesheet" href="style.css?v=20261230c">
 
     <script src="https://cdn.jsdelivr.net/npm/tone@15.1.22/build/Tone.min.js" defer></script>
     <script src="https://cdn.jsdelivr.net/npm/opensheetmusicdisplay@latest/build/opensheetmusicdisplay.min.js" defer></script>
@@ -251,9 +251,15 @@
         <button type="button" class="mobile-home-btn" id="mobileHomeBtn" aria-label="Return to Home Screen">
             <span class="brand-badge">PYP</span>
         </button>
-        <div class="mobile-title-wrap">
-            <span class="mobile-score-title" id="mobileScoreTitle">Prepare Your Part</span>
-        </div>
+        <button type="button" class="mobile-title-jump-btn" id="mobileQuickJumpTopBtn" aria-expanded="false" aria-label="Jump to section or switch loaded score">
+            <span class="mobile-title-stack">
+                <span class="mobile-score-title" id="mobileScoreTitle">Prepare Your Part</span>
+                <span class="mobile-jump-subtitle" id="mobileJumpSubtitle" hidden></span>
+            </span>
+            <svg class="mobile-jump-chevron" id="mobileJumpChevron" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden>
+                <polyline points="6 9 12 15 18 9"></polyline>
+            </svg>
+        </button>
         <button type="button" class="mobile-top-btn mobile-top-fs-btn" id="mobileHeaderFsBtn" hidden aria-label="Enter full screen mode">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <polyline points="15 3 21 3 21 9"></polyline>
@@ -376,6 +382,12 @@
                 <svg class="icon-pause" viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true" hidden>
                     <path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"></path>
                 </svg>
+            </button>
+            <button type="button" class="vp-hud-btn vp-hud-mobile-panel vp-hud-jump-btn" id="viewportFloatingJumpBtn" aria-label="Jump to section or score" hidden>
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path>
+                </svg>
+                <span id="viewportFloatingJumpLabel">Jump</span>
             </button>
             <button type="button" class="vp-hud-btn vp-hud-mobile-panel" id="viewportFloatingPartBtn" aria-label="Open part controls" hidden>
                 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -961,12 +973,34 @@
         </div>
     </div>
 
+    <!-- Mobile Slide-Up Quick Jump Sheet (Sections / XML Bookmarks & Loaded Scores) -->
+    <div class="mobile-sheet-backdrop" id="mobileJumpSheet" hidden role="dialog" aria-modal="true" aria-labelledby="mobileJumpSheetTitle">
+        <div class="mobile-sheet-card mobile-jump-sheet-card">
+            <div class="mobile-sheet-handle" aria-hidden="true"></div>
+            <div class="mobile-sheet-header">
+                <h3 id="mobileJumpSheetTitle">Jump To</h3>
+                <button type="button" class="mobile-sheet-close-btn" id="closeMobileJumpSheetBtn" aria-label="Close quick jump">
+                    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round">
+                        <line x1="18" y1="6" x2="6" y2="18"></line>
+                        <line x1="6" y1="6" x2="18" y2="18"></line>
+                    </svg>
+                </button>
+            </div>
+            <div class="mob-jump-tabs" id="mobileJumpTabs" hidden role="tablist" aria-label="Jump category">
+                <button type="button" class="mob-jump-tab active" id="mobileJumpTabSections" role="tab" aria-selected="true">Sections</button>
+                <button type="button" class="mob-jump-tab" id="mobileJumpTabScores" role="tab" aria-selected="false">Loaded Scores</button>
+            </div>
+            <div class="mobile-sheet-body" id="mobileJumpSheetBody"></div>
+        </div>
+    </div>
+
     <!-- Toast Notifications -->
     <div class="toast-container" id="toastContainer" aria-live="polite"></div>
 
-    <script src="Scores/scores-manifest.js?v=20261230b" defer></script>
-    <script src="ux_script.js?v=20261230b" defer></script>
-    <script src="pyp-script.js?v=20261230b" defer></script>
+    <script src="Scores/scores-manifest.js?v=20261230c" defer></script>
+    <script src="ux_script.js?v=20261230c" defer></script>
+    <script src="pyp-script.js?v=20261230c" defer></script>
+    <script src="mobile-jump.js?v=20261230c" defer></script>
 </body>
 
 </html>
