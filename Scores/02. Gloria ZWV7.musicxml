@@ -5526,7 +5526,7 @@
         <stem>up</stem>
         </note>
       </measure>
-    <measure number="118" width="556.99">
+    <measure number="118" width="534.1">
       <print new-system="yes">
         <system-layout>
           <system-margins>
@@ -5546,7 +5546,7 @@
         <type>quarter</type>
         <stem>up</stem>
         </note>
-      <note default-x="180.35" default-y="-30">
+      <note default-x="175.45" default-y="-30">
         <pitch>
           <step>G</step>
           <alter>1</alter>
@@ -5559,7 +5559,7 @@
         <stem>up</stem>
         <beam number="1">begin</beam>
         </note>
-      <note default-x="248.5" default-y="-20">
+      <note default-x="240.33" default-y="-20">
         <pitch>
           <step>B</step>
           <octave>4</octave>
@@ -5574,7 +5574,7 @@
           <text>re</text>
           </lyric>
         </note>
-      <note default-x="316.66" default-y="-15">
+      <note default-x="305.21" default-y="-15">
         <pitch>
           <step>C</step>
           <octave>5</octave>
@@ -5589,7 +5589,7 @@
           </lyric>
         </note>
       </measure>
-    <measure number="119" width="412.64">
+    <measure number="119" width="435.52">
       <note default-x="13.46" default-y="-15">
         <pitch>
           <step>C</step>
@@ -5600,7 +5600,7 @@
         <type>quarter</type>
         <stem>down</stem>
         </note>
-      <note default-x="115.69" default-y="-20">
+      <note default-x="110.78" default-y="-20">
         <pitch>
           <step>B</step>
           <octave>4</octave>
@@ -5611,7 +5611,7 @@
         <stem>up</stem>
         <beam number="1">begin</beam>
         </note>
-      <note default-x="183.84" default-y="-25">
+      <note default-x="175.67" default-y="-25">
         <pitch>
           <step>A</step>
           <octave>4</octave>
@@ -5622,7 +5622,7 @@
         <stem>up</stem>
         <beam number="1">end</beam>
         </note>
-      <note default-x="251.99" default-y="-20">
+      <note default-x="240.55" default-y="-20">
         <pitch>
           <step>B</step>
           <octave>4</octave>
@@ -5640,7 +5640,7 @@
         <bar-style>light-light</bar-style>
         </barline>
       </measure>
-    <measure number="120" width="166.07">
+    <measure number="120" width="185.56">
       <print new-page="yes" page-number="19">
         <system-layout>
           <system-margins>
@@ -5650,69 +5650,74 @@
           <top-system-distance>70</top-system-distance>
           </system-layout>
         </print>
-      <note default-x="102.2" default-y="-10">
+      <attributes>
+        <key>
+          <fifths>3</fifths>
+          </key>
+        </attributes>
+      <note default-x="122.9" default-y="-10">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="121" width="100.44">
-      <note default-x="42.82" default-y="-10">
+    <measure number="121" width="98.01">
+      <note default-x="41.6" default-y="-10">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="122" width="100.44">
-      <note default-x="42.82" default-y="-10">
+    <measure number="122" width="98.01">
+      <note default-x="41.6" default-y="-10">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="123" width="100.44">
-      <note default-x="42.82" default-y="-10">
+    <measure number="123" width="98.01">
+      <note default-x="41.6" default-y="-10">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="124" width="100.44">
-      <note default-x="42.82" default-y="-10">
+    <measure number="124" width="98.01">
+      <note default-x="41.6" default-y="-10">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="125" width="100.44">
-      <note default-x="42.82" default-y="-10">
+    <measure number="125" width="98.01">
+      <note default-x="41.6" default-y="-10">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="126" width="100.44">
-      <note default-x="42.82" default-y="-10">
+    <measure number="126" width="98.01">
+      <note default-x="41.6" default-y="-10">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="127" width="100.44">
-      <note default-x="42.82" default-y="-10">
+    <measure number="127" width="98.01">
+      <note default-x="41.6" default-y="-10">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="128" width="100.44">
-      <note default-x="42.82" default-y="-10">
+    <measure number="128" width="98.01">
+      <note default-x="41.6" default-y="-10">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="129" width="166.07">
+    <measure number="129" width="185.56">
       <print new-system="yes">
         <system-layout>
           <system-margins>
@@ -5722,69 +5727,69 @@
           <system-distance>111.55</system-distance>
           </system-layout>
         </print>
-      <note default-x="102.2" default-y="-10">
+      <note default-x="122.9" default-y="-10">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="130" width="100.44">
-      <note default-x="42.82" default-y="-10">
+    <measure number="130" width="98.01">
+      <note default-x="41.6" default-y="-10">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="131" width="100.44">
-      <note default-x="42.82" default-y="-10">
+    <measure number="131" width="98.01">
+      <note default-x="41.6" default-y="-10">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="132" width="100.44">
-      <note default-x="42.82" default-y="-10">
+    <measure number="132" width="98.01">
+      <note default-x="41.6" default-y="-10">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="133" width="100.44">
-      <note default-x="42.82" default-y="-10">
+    <measure number="133" width="98.01">
+      <note default-x="41.6" default-y="-10">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="134" width="100.44">
-      <note default-x="42.82" default-y="-10">
+    <measure number="134" width="98.01">
+      <note default-x="41.6" default-y="-10">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="135" width="100.44">
-      <note default-x="42.82" default-y="-10">
+    <measure number="135" width="98.01">
+      <note default-x="41.6" default-y="-10">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="136" width="100.44">
-      <note default-x="42.82" default-y="-10">
+    <measure number="136" width="98.01">
+      <note default-x="41.6" default-y="-10">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="137" width="100.44">
-      <note default-x="42.82" default-y="-10">
+    <measure number="137" width="98.01">
+      <note default-x="41.6" default-y="-10">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="138" width="166.07">
+    <measure number="138" width="185.56">
       <print new-system="yes">
         <system-layout>
           <system-margins>
@@ -5794,69 +5799,69 @@
           <system-distance>111.55</system-distance>
           </system-layout>
         </print>
-      <note default-x="102.2" default-y="-10">
+      <note default-x="122.9" default-y="-10">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="139" width="100.44">
-      <note default-x="42.82" default-y="-10">
+    <measure number="139" width="98.01">
+      <note default-x="41.6" default-y="-10">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="140" width="100.44">
-      <note default-x="42.82" default-y="-10">
+    <measure number="140" width="98.01">
+      <note default-x="41.6" default-y="-10">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="141" width="100.44">
-      <note default-x="42.82" default-y="-10">
+    <measure number="141" width="98.01">
+      <note default-x="41.6" default-y="-10">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="142" width="100.44">
-      <note default-x="42.82" default-y="-10">
+    <measure number="142" width="98.01">
+      <note default-x="41.6" default-y="-10">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="143" width="100.44">
-      <note default-x="42.82" default-y="-10">
+    <measure number="143" width="98.01">
+      <note default-x="41.6" default-y="-10">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="144" width="100.44">
-      <note default-x="42.82" default-y="-10">
+    <measure number="144" width="98.01">
+      <note default-x="41.6" default-y="-10">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="145" width="100.44">
-      <note default-x="42.82" default-y="-10">
+    <measure number="145" width="98.01">
+      <note default-x="41.6" default-y="-10">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="146" width="100.44">
-      <note default-x="42.82" default-y="-10">
+    <measure number="146" width="98.01">
+      <note default-x="41.6" default-y="-10">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="147" width="166.07">
+    <measure number="147" width="185.56">
       <print new-page="yes" page-number="20">
         <system-layout>
           <system-margins>
@@ -5866,69 +5871,69 @@
           <top-system-distance>70</top-system-distance>
           </system-layout>
         </print>
-      <note default-x="102.2" default-y="-10">
+      <note default-x="122.9" default-y="-10">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="148" width="100.44">
-      <note default-x="42.82" default-y="-10">
+    <measure number="148" width="98.01">
+      <note default-x="41.6" default-y="-10">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="149" width="100.44">
-      <note default-x="42.82" default-y="-10">
+    <measure number="149" width="98.01">
+      <note default-x="41.6" default-y="-10">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="150" width="100.44">
-      <note default-x="42.82" default-y="-10">
+    <measure number="150" width="98.01">
+      <note default-x="41.6" default-y="-10">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="151" width="100.44">
-      <note default-x="42.82" default-y="-10">
+    <measure number="151" width="98.01">
+      <note default-x="41.6" default-y="-10">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="152" width="100.44">
-      <note default-x="42.82" default-y="-10">
+    <measure number="152" width="98.01">
+      <note default-x="41.6" default-y="-10">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="153" width="100.44">
-      <note default-x="42.82" default-y="-10">
+    <measure number="153" width="98.01">
+      <note default-x="41.6" default-y="-10">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="154" width="100.44">
-      <note default-x="42.82" default-y="-10">
+    <measure number="154" width="98.01">
+      <note default-x="41.6" default-y="-10">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="155" width="100.44">
-      <note default-x="42.82" default-y="-10">
+    <measure number="155" width="98.01">
+      <note default-x="41.6" default-y="-10">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="156" width="166.07">
+    <measure number="156" width="185.56">
       <print new-system="yes">
         <system-layout>
           <system-margins>
@@ -5938,69 +5943,69 @@
           <system-distance>111.55</system-distance>
           </system-layout>
         </print>
-      <note default-x="102.2" default-y="-10">
+      <note default-x="122.9" default-y="-10">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="157" width="100.44">
-      <note default-x="42.82" default-y="-10">
+    <measure number="157" width="98.01">
+      <note default-x="41.6" default-y="-10">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="158" width="100.44">
-      <note default-x="42.82" default-y="-10">
+    <measure number="158" width="98.01">
+      <note default-x="41.6" default-y="-10">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="159" width="100.44">
-      <note default-x="42.82" default-y="-10">
+    <measure number="159" width="98.01">
+      <note default-x="41.6" default-y="-10">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="160" width="100.44">
-      <note default-x="42.82" default-y="-10">
+    <measure number="160" width="98.01">
+      <note default-x="41.6" default-y="-10">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="161" width="100.44">
-      <note default-x="42.82" default-y="-10">
+    <measure number="161" width="98.01">
+      <note default-x="41.6" default-y="-10">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="162" width="100.44">
-      <note default-x="42.82" default-y="-10">
+    <measure number="162" width="98.01">
+      <note default-x="41.6" default-y="-10">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="163" width="100.44">
-      <note default-x="42.82" default-y="-10">
+    <measure number="163" width="98.01">
+      <note default-x="41.6" default-y="-10">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="164" width="100.44">
-      <note default-x="42.82" default-y="-10">
+    <measure number="164" width="98.01">
+      <note default-x="41.6" default-y="-10">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="165" width="166.07">
+    <measure number="165" width="185.56">
       <print new-system="yes">
         <system-layout>
           <system-margins>
@@ -6010,69 +6015,69 @@
           <system-distance>111.55</system-distance>
           </system-layout>
         </print>
-      <note default-x="102.2" default-y="-10">
+      <note default-x="122.9" default-y="-10">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="166" width="100.44">
-      <note default-x="42.82" default-y="-10">
+    <measure number="166" width="98.01">
+      <note default-x="41.6" default-y="-10">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="167" width="100.44">
-      <note default-x="42.82" default-y="-10">
+    <measure number="167" width="98.01">
+      <note default-x="41.6" default-y="-10">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="168" width="100.44">
-      <note default-x="42.82" default-y="-10">
+    <measure number="168" width="98.01">
+      <note default-x="41.6" default-y="-10">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="169" width="100.44">
-      <note default-x="42.82" default-y="-10">
+    <measure number="169" width="98.01">
+      <note default-x="41.6" default-y="-10">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="170" width="100.44">
-      <note default-x="42.82" default-y="-10">
+    <measure number="170" width="98.01">
+      <note default-x="41.6" default-y="-10">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="171" width="100.44">
-      <note default-x="42.82" default-y="-10">
+    <measure number="171" width="98.01">
+      <note default-x="41.6" default-y="-10">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="172" width="100.44">
-      <note default-x="42.82" default-y="-10">
+    <measure number="172" width="98.01">
+      <note default-x="41.6" default-y="-10">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="173" width="100.44">
-      <note default-x="42.82" default-y="-10">
+    <measure number="173" width="98.01">
+      <note default-x="41.6" default-y="-10">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="174" width="166.07">
+    <measure number="174" width="185.56">
       <print new-page="yes" page-number="21">
         <system-layout>
           <system-margins>
@@ -6082,69 +6087,69 @@
           <top-system-distance>70</top-system-distance>
           </system-layout>
         </print>
-      <note default-x="102.2" default-y="-10">
+      <note default-x="122.9" default-y="-10">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="175" width="100.44">
-      <note default-x="42.82" default-y="-10">
+    <measure number="175" width="98.01">
+      <note default-x="41.6" default-y="-10">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="176" width="100.44">
-      <note default-x="42.82" default-y="-10">
+    <measure number="176" width="98.01">
+      <note default-x="41.6" default-y="-10">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="177" width="100.44">
-      <note default-x="42.82" default-y="-10">
+    <measure number="177" width="98.01">
+      <note default-x="41.6" default-y="-10">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="178" width="100.44">
-      <note default-x="42.82" default-y="-10">
+    <measure number="178" width="98.01">
+      <note default-x="41.6" default-y="-10">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="179" width="100.44">
-      <note default-x="42.82" default-y="-10">
+    <measure number="179" width="98.01">
+      <note default-x="41.6" default-y="-10">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="180" width="100.44">
-      <note default-x="42.82" default-y="-10">
+    <measure number="180" width="98.01">
+      <note default-x="41.6" default-y="-10">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="181" width="100.44">
-      <note default-x="42.82" default-y="-10">
+    <measure number="181" width="98.01">
+      <note default-x="41.6" default-y="-10">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="182" width="100.44">
-      <note default-x="42.82" default-y="-10">
+    <measure number="182" width="98.01">
+      <note default-x="41.6" default-y="-10">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="183" width="166.07">
+    <measure number="183" width="185.56">
       <print new-system="yes">
         <system-layout>
           <system-margins>
@@ -6154,69 +6159,69 @@
           <system-distance>111.55</system-distance>
           </system-layout>
         </print>
-      <note default-x="102.2" default-y="-10">
+      <note default-x="122.9" default-y="-10">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="184" width="100.44">
-      <note default-x="42.82" default-y="-10">
+    <measure number="184" width="98.01">
+      <note default-x="41.6" default-y="-10">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="185" width="100.44">
-      <note default-x="42.82" default-y="-10">
+    <measure number="185" width="98.01">
+      <note default-x="41.6" default-y="-10">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="186" width="100.44">
-      <note default-x="42.82" default-y="-10">
+    <measure number="186" width="98.01">
+      <note default-x="41.6" default-y="-10">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="187" width="100.44">
-      <note default-x="42.82" default-y="-10">
+    <measure number="187" width="98.01">
+      <note default-x="41.6" default-y="-10">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="188" width="100.44">
-      <note default-x="42.82" default-y="-10">
+    <measure number="188" width="98.01">
+      <note default-x="41.6" default-y="-10">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="189" width="100.44">
-      <note default-x="42.82" default-y="-10">
+    <measure number="189" width="98.01">
+      <note default-x="41.6" default-y="-10">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="190" width="100.44">
-      <note default-x="42.82" default-y="-10">
+    <measure number="190" width="98.01">
+      <note default-x="41.6" default-y="-10">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="191" width="100.44">
-      <note default-x="42.82" default-y="-10">
+    <measure number="191" width="98.01">
+      <note default-x="41.6" default-y="-10">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="192" width="485.25">
+    <measure number="192" width="496.21">
       <print new-system="yes">
         <system-layout>
           <system-margins>
@@ -6226,14 +6231,14 @@
           <system-distance>111.55</system-distance>
           </system-layout>
         </print>
-      <note default-x="261.79" default-y="-10">
+      <note default-x="278.23" default-y="-10">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="193" width="484.37">
-      <note default-x="202.41" default-y="-10">
+    <measure number="193" width="473.41">
+      <note default-x="196.93" default-y="-10">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
@@ -14747,7 +14752,7 @@
           </lyric>
         </note>
       </measure>
-    <measure number="118" width="556.99">
+    <measure number="118" width="534.1">
       <print new-system="yes">
         <staff-layout number="1">
           <staff-distance>88.71</staff-distance>
@@ -14767,7 +14772,7 @@
           </lyric>
         </note>
       </measure>
-    <measure number="119" width="412.64">
+    <measure number="119" width="435.52">
       <note default-x="12.5" default-y="-168.71">
         <pitch>
           <step>E</step>
@@ -14785,564 +14790,569 @@
         <bar-style>light-light</bar-style>
         </barline>
       </measure>
-    <measure number="120" width="166.07">
+    <measure number="120" width="185.56">
       <print new-page="yes" page-number="19">
         <staff-layout number="1">
           <staff-distance>44.62</staff-distance>
           </staff-layout>
         </print>
-      <note default-x="102.2" default-y="-94.62">
+      <attributes>
+        <key>
+          <fifths>3</fifths>
+          </key>
+        </attributes>
+      <note default-x="122.9" default-y="-94.62">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="121" width="100.44">
-      <note default-x="42.82" default-y="-94.62">
+    <measure number="121" width="98.01">
+      <note default-x="41.6" default-y="-94.62">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="122" width="100.44">
-      <note default-x="42.82" default-y="-94.62">
+    <measure number="122" width="98.01">
+      <note default-x="41.6" default-y="-94.62">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="123" width="100.44">
-      <note default-x="42.82" default-y="-94.62">
+    <measure number="123" width="98.01">
+      <note default-x="41.6" default-y="-94.62">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="124" width="100.44">
-      <note default-x="42.82" default-y="-94.62">
+    <measure number="124" width="98.01">
+      <note default-x="41.6" default-y="-94.62">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="125" width="100.44">
-      <note default-x="42.82" default-y="-94.62">
+    <measure number="125" width="98.01">
+      <note default-x="41.6" default-y="-94.62">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="126" width="100.44">
-      <note default-x="42.82" default-y="-94.62">
+    <measure number="126" width="98.01">
+      <note default-x="41.6" default-y="-94.62">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="127" width="100.44">
-      <note default-x="42.82" default-y="-94.62">
+    <measure number="127" width="98.01">
+      <note default-x="41.6" default-y="-94.62">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="128" width="100.44">
-      <note default-x="42.82" default-y="-94.62">
+    <measure number="128" width="98.01">
+      <note default-x="41.6" default-y="-94.62">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="129" width="166.07">
+    <measure number="129" width="185.56">
       <print new-system="yes">
         <staff-layout number="1">
           <staff-distance>44.62</staff-distance>
           </staff-layout>
         </print>
-      <note default-x="102.2" default-y="-94.62">
+      <note default-x="122.9" default-y="-94.62">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="130" width="100.44">
-      <note default-x="42.82" default-y="-94.62">
+    <measure number="130" width="98.01">
+      <note default-x="41.6" default-y="-94.62">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="131" width="100.44">
-      <note default-x="42.82" default-y="-94.62">
+    <measure number="131" width="98.01">
+      <note default-x="41.6" default-y="-94.62">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="132" width="100.44">
-      <note default-x="42.82" default-y="-94.62">
+    <measure number="132" width="98.01">
+      <note default-x="41.6" default-y="-94.62">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="133" width="100.44">
-      <note default-x="42.82" default-y="-94.62">
+    <measure number="133" width="98.01">
+      <note default-x="41.6" default-y="-94.62">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="134" width="100.44">
-      <note default-x="42.82" default-y="-94.62">
+    <measure number="134" width="98.01">
+      <note default-x="41.6" default-y="-94.62">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="135" width="100.44">
-      <note default-x="42.82" default-y="-94.62">
+    <measure number="135" width="98.01">
+      <note default-x="41.6" default-y="-94.62">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="136" width="100.44">
-      <note default-x="42.82" default-y="-94.62">
+    <measure number="136" width="98.01">
+      <note default-x="41.6" default-y="-94.62">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="137" width="100.44">
-      <note default-x="42.82" default-y="-94.62">
+    <measure number="137" width="98.01">
+      <note default-x="41.6" default-y="-94.62">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="138" width="166.07">
+    <measure number="138" width="185.56">
       <print new-system="yes">
         <staff-layout number="1">
           <staff-distance>44.62</staff-distance>
           </staff-layout>
         </print>
-      <note default-x="102.2" default-y="-94.62">
+      <note default-x="122.9" default-y="-94.62">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="139" width="100.44">
-      <note default-x="42.82" default-y="-94.62">
+    <measure number="139" width="98.01">
+      <note default-x="41.6" default-y="-94.62">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="140" width="100.44">
-      <note default-x="42.82" default-y="-94.62">
+    <measure number="140" width="98.01">
+      <note default-x="41.6" default-y="-94.62">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="141" width="100.44">
-      <note default-x="42.82" default-y="-94.62">
+    <measure number="141" width="98.01">
+      <note default-x="41.6" default-y="-94.62">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="142" width="100.44">
-      <note default-x="42.82" default-y="-94.62">
+    <measure number="142" width="98.01">
+      <note default-x="41.6" default-y="-94.62">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="143" width="100.44">
-      <note default-x="42.82" default-y="-94.62">
+    <measure number="143" width="98.01">
+      <note default-x="41.6" default-y="-94.62">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="144" width="100.44">
-      <note default-x="42.82" default-y="-94.62">
+    <measure number="144" width="98.01">
+      <note default-x="41.6" default-y="-94.62">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="145" width="100.44">
-      <note default-x="42.82" default-y="-94.62">
+    <measure number="145" width="98.01">
+      <note default-x="41.6" default-y="-94.62">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="146" width="100.44">
-      <note default-x="42.82" default-y="-94.62">
+    <measure number="146" width="98.01">
+      <note default-x="41.6" default-y="-94.62">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="147" width="166.07">
+    <measure number="147" width="185.56">
       <print new-page="yes" page-number="20">
         <staff-layout number="1">
           <staff-distance>44.62</staff-distance>
           </staff-layout>
         </print>
-      <note default-x="102.2" default-y="-94.62">
+      <note default-x="122.9" default-y="-94.62">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="148" width="100.44">
-      <note default-x="42.82" default-y="-94.62">
+    <measure number="148" width="98.01">
+      <note default-x="41.6" default-y="-94.62">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="149" width="100.44">
-      <note default-x="42.82" default-y="-94.62">
+    <measure number="149" width="98.01">
+      <note default-x="41.6" default-y="-94.62">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="150" width="100.44">
-      <note default-x="42.82" default-y="-94.62">
+    <measure number="150" width="98.01">
+      <note default-x="41.6" default-y="-94.62">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="151" width="100.44">
-      <note default-x="42.82" default-y="-94.62">
+    <measure number="151" width="98.01">
+      <note default-x="41.6" default-y="-94.62">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="152" width="100.44">
-      <note default-x="42.82" default-y="-94.62">
+    <measure number="152" width="98.01">
+      <note default-x="41.6" default-y="-94.62">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="153" width="100.44">
-      <note default-x="42.82" default-y="-94.62">
+    <measure number="153" width="98.01">
+      <note default-x="41.6" default-y="-94.62">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="154" width="100.44">
-      <note default-x="42.82" default-y="-94.62">
+    <measure number="154" width="98.01">
+      <note default-x="41.6" default-y="-94.62">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="155" width="100.44">
-      <note default-x="42.82" default-y="-94.62">
+    <measure number="155" width="98.01">
+      <note default-x="41.6" default-y="-94.62">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="156" width="166.07">
+    <measure number="156" width="185.56">
       <print new-system="yes">
         <staff-layout number="1">
           <staff-distance>44.62</staff-distance>
           </staff-layout>
         </print>
-      <note default-x="102.2" default-y="-94.62">
+      <note default-x="122.9" default-y="-94.62">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="157" width="100.44">
-      <note default-x="42.82" default-y="-94.62">
+    <measure number="157" width="98.01">
+      <note default-x="41.6" default-y="-94.62">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="158" width="100.44">
-      <note default-x="42.82" default-y="-94.62">
+    <measure number="158" width="98.01">
+      <note default-x="41.6" default-y="-94.62">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="159" width="100.44">
-      <note default-x="42.82" default-y="-94.62">
+    <measure number="159" width="98.01">
+      <note default-x="41.6" default-y="-94.62">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="160" width="100.44">
-      <note default-x="42.82" default-y="-94.62">
+    <measure number="160" width="98.01">
+      <note default-x="41.6" default-y="-94.62">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="161" width="100.44">
-      <note default-x="42.82" default-y="-94.62">
+    <measure number="161" width="98.01">
+      <note default-x="41.6" default-y="-94.62">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="162" width="100.44">
-      <note default-x="42.82" default-y="-94.62">
+    <measure number="162" width="98.01">
+      <note default-x="41.6" default-y="-94.62">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="163" width="100.44">
-      <note default-x="42.82" default-y="-94.62">
+    <measure number="163" width="98.01">
+      <note default-x="41.6" default-y="-94.62">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="164" width="100.44">
-      <note default-x="42.82" default-y="-94.62">
+    <measure number="164" width="98.01">
+      <note default-x="41.6" default-y="-94.62">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="165" width="166.07">
+    <measure number="165" width="185.56">
       <print new-system="yes">
         <staff-layout number="1">
           <staff-distance>44.62</staff-distance>
           </staff-layout>
         </print>
-      <note default-x="102.2" default-y="-94.62">
+      <note default-x="122.9" default-y="-94.62">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="166" width="100.44">
-      <note default-x="42.82" default-y="-94.62">
+    <measure number="166" width="98.01">
+      <note default-x="41.6" default-y="-94.62">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="167" width="100.44">
-      <note default-x="42.82" default-y="-94.62">
+    <measure number="167" width="98.01">
+      <note default-x="41.6" default-y="-94.62">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="168" width="100.44">
-      <note default-x="42.82" default-y="-94.62">
+    <measure number="168" width="98.01">
+      <note default-x="41.6" default-y="-94.62">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="169" width="100.44">
-      <note default-x="42.82" default-y="-94.62">
+    <measure number="169" width="98.01">
+      <note default-x="41.6" default-y="-94.62">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="170" width="100.44">
-      <note default-x="42.82" default-y="-94.62">
+    <measure number="170" width="98.01">
+      <note default-x="41.6" default-y="-94.62">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="171" width="100.44">
-      <note default-x="42.82" default-y="-94.62">
+    <measure number="171" width="98.01">
+      <note default-x="41.6" default-y="-94.62">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="172" width="100.44">
-      <note default-x="42.82" default-y="-94.62">
+    <measure number="172" width="98.01">
+      <note default-x="41.6" default-y="-94.62">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="173" width="100.44">
-      <note default-x="42.82" default-y="-94.62">
+    <measure number="173" width="98.01">
+      <note default-x="41.6" default-y="-94.62">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="174" width="166.07">
+    <measure number="174" width="185.56">
       <print new-page="yes" page-number="21">
         <staff-layout number="1">
           <staff-distance>44.62</staff-distance>
           </staff-layout>
         </print>
-      <note default-x="102.2" default-y="-94.62">
+      <note default-x="122.9" default-y="-94.62">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="175" width="100.44">
-      <note default-x="42.82" default-y="-94.62">
+    <measure number="175" width="98.01">
+      <note default-x="41.6" default-y="-94.62">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="176" width="100.44">
-      <note default-x="42.82" default-y="-94.62">
+    <measure number="176" width="98.01">
+      <note default-x="41.6" default-y="-94.62">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="177" width="100.44">
-      <note default-x="42.82" default-y="-94.62">
+    <measure number="177" width="98.01">
+      <note default-x="41.6" default-y="-94.62">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="178" width="100.44">
-      <note default-x="42.82" default-y="-94.62">
+    <measure number="178" width="98.01">
+      <note default-x="41.6" default-y="-94.62">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="179" width="100.44">
-      <note default-x="42.82" default-y="-94.62">
+    <measure number="179" width="98.01">
+      <note default-x="41.6" default-y="-94.62">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="180" width="100.44">
-      <note default-x="42.82" default-y="-94.62">
+    <measure number="180" width="98.01">
+      <note default-x="41.6" default-y="-94.62">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="181" width="100.44">
-      <note default-x="42.82" default-y="-94.62">
+    <measure number="181" width="98.01">
+      <note default-x="41.6" default-y="-94.62">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="182" width="100.44">
-      <note default-x="42.82" default-y="-94.62">
+    <measure number="182" width="98.01">
+      <note default-x="41.6" default-y="-94.62">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="183" width="166.07">
+    <measure number="183" width="185.56">
       <print new-system="yes">
         <staff-layout number="1">
           <staff-distance>44.62</staff-distance>
           </staff-layout>
         </print>
-      <note default-x="102.2" default-y="-94.62">
+      <note default-x="122.9" default-y="-94.62">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="184" width="100.44">
-      <note default-x="42.82" default-y="-94.62">
+    <measure number="184" width="98.01">
+      <note default-x="41.6" default-y="-94.62">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="185" width="100.44">
-      <note default-x="42.82" default-y="-94.62">
+    <measure number="185" width="98.01">
+      <note default-x="41.6" default-y="-94.62">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="186" width="100.44">
-      <note default-x="42.82" default-y="-94.62">
+    <measure number="186" width="98.01">
+      <note default-x="41.6" default-y="-94.62">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="187" width="100.44">
-      <note default-x="42.82" default-y="-94.62">
+    <measure number="187" width="98.01">
+      <note default-x="41.6" default-y="-94.62">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="188" width="100.44">
-      <note default-x="42.82" default-y="-94.62">
+    <measure number="188" width="98.01">
+      <note default-x="41.6" default-y="-94.62">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="189" width="100.44">
-      <note default-x="42.82" default-y="-94.62">
+    <measure number="189" width="98.01">
+      <note default-x="41.6" default-y="-94.62">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="190" width="100.44">
-      <note default-x="42.82" default-y="-94.62">
+    <measure number="190" width="98.01">
+      <note default-x="41.6" default-y="-94.62">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="191" width="100.44">
-      <note default-x="42.82" default-y="-94.62">
+    <measure number="191" width="98.01">
+      <note default-x="41.6" default-y="-94.62">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="192" width="485.25">
+    <measure number="192" width="496.21">
       <print new-system="yes">
         <staff-layout number="1">
           <staff-distance>44.62</staff-distance>
           </staff-layout>
         </print>
-      <note default-x="261.79" default-y="-94.62">
+      <note default-x="278.23" default-y="-94.62">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="193" width="484.37">
-      <note default-x="202.41" default-y="-94.62">
+    <measure number="193" width="473.41">
+      <note default-x="196.93" default-y="-94.62">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
@@ -24485,7 +24495,7 @@
         <stem>down</stem>
         </note>
       </measure>
-    <measure number="118" width="556.99">
+    <measure number="118" width="534.1">
       <print new-system="yes">
         <staff-layout number="1">
           <staff-distance>88.71</staff-distance>
@@ -24505,7 +24515,7 @@
           <tied type="start" orientation="over" placement="above"/>
           </notations>
         </note>
-      <note default-x="316.66" default-y="-277.42">
+      <note default-x="305.21" default-y="-277.42">
         <pitch>
           <step>B</step>
           <octave>3</octave>
@@ -24519,7 +24529,7 @@
           <tied type="stop"/>
           </notations>
         </note>
-      <note default-x="384.81" default-y="-277.42">
+      <note default-x="370.1" default-y="-277.42">
         <pitch>
           <step>B</step>
           <octave>3</octave>
@@ -24533,7 +24543,7 @@
           <text>re</text>
           </lyric>
         </note>
-      <note default-x="452.96" default-y="-282.42">
+      <note default-x="434.98" default-y="-282.42">
         <pitch>
           <step>A</step>
           <octave>3</octave>
@@ -24548,7 +24558,7 @@
           </lyric>
         </note>
       </measure>
-    <measure number="119" width="412.64">
+    <measure number="119" width="435.52">
       <note default-x="13.46" default-y="-282.42">
         <pitch>
           <step>A</step>
@@ -24559,7 +24569,7 @@
         <type>quarter</type>
         <stem>up</stem>
         </note>
-      <note default-x="115.69" default-y="-287.42">
+      <note default-x="110.78" default-y="-287.42">
         <pitch>
           <step>G</step>
           <alter>1</alter>
@@ -24572,7 +24582,7 @@
         <stem>up</stem>
         <beam number="1">begin</beam>
         </note>
-      <note default-x="183.84" default-y="-292.42">
+      <note default-x="175.67" default-y="-292.42">
         <pitch>
           <step>F</step>
           <alter>1</alter>
@@ -24584,7 +24594,7 @@
         <stem>up</stem>
         <beam number="1">end</beam>
         </note>
-      <note default-x="251.99" default-y="-287.42">
+      <note default-x="240.55" default-y="-287.42">
         <pitch>
           <step>G</step>
           <alter>1</alter>
@@ -24603,564 +24613,569 @@
         <bar-style>light-light</bar-style>
         </barline>
       </measure>
-    <measure number="120" width="166.07">
+    <measure number="120" width="185.56">
       <print new-page="yes" page-number="19">
         <staff-layout number="1">
           <staff-distance>44.62</staff-distance>
           </staff-layout>
         </print>
-      <note default-x="102.2" default-y="-179.24">
+      <attributes>
+        <key>
+          <fifths>3</fifths>
+          </key>
+        </attributes>
+      <note default-x="122.9" default-y="-179.24">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="121" width="100.44">
-      <note default-x="42.82" default-y="-179.24">
+    <measure number="121" width="98.01">
+      <note default-x="41.6" default-y="-179.24">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="122" width="100.44">
-      <note default-x="42.82" default-y="-179.24">
+    <measure number="122" width="98.01">
+      <note default-x="41.6" default-y="-179.24">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="123" width="100.44">
-      <note default-x="42.82" default-y="-179.24">
+    <measure number="123" width="98.01">
+      <note default-x="41.6" default-y="-179.24">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="124" width="100.44">
-      <note default-x="42.82" default-y="-179.24">
+    <measure number="124" width="98.01">
+      <note default-x="41.6" default-y="-179.24">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="125" width="100.44">
-      <note default-x="42.82" default-y="-179.24">
+    <measure number="125" width="98.01">
+      <note default-x="41.6" default-y="-179.24">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="126" width="100.44">
-      <note default-x="42.82" default-y="-179.24">
+    <measure number="126" width="98.01">
+      <note default-x="41.6" default-y="-179.24">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="127" width="100.44">
-      <note default-x="42.82" default-y="-179.24">
+    <measure number="127" width="98.01">
+      <note default-x="41.6" default-y="-179.24">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="128" width="100.44">
-      <note default-x="42.82" default-y="-179.24">
+    <measure number="128" width="98.01">
+      <note default-x="41.6" default-y="-179.24">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="129" width="166.07">
+    <measure number="129" width="185.56">
       <print new-system="yes">
         <staff-layout number="1">
           <staff-distance>44.62</staff-distance>
           </staff-layout>
         </print>
-      <note default-x="102.2" default-y="-179.24">
+      <note default-x="122.9" default-y="-179.24">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="130" width="100.44">
-      <note default-x="42.82" default-y="-179.24">
+    <measure number="130" width="98.01">
+      <note default-x="41.6" default-y="-179.24">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="131" width="100.44">
-      <note default-x="42.82" default-y="-179.24">
+    <measure number="131" width="98.01">
+      <note default-x="41.6" default-y="-179.24">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="132" width="100.44">
-      <note default-x="42.82" default-y="-179.24">
+    <measure number="132" width="98.01">
+      <note default-x="41.6" default-y="-179.24">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="133" width="100.44">
-      <note default-x="42.82" default-y="-179.24">
+    <measure number="133" width="98.01">
+      <note default-x="41.6" default-y="-179.24">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="134" width="100.44">
-      <note default-x="42.82" default-y="-179.24">
+    <measure number="134" width="98.01">
+      <note default-x="41.6" default-y="-179.24">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="135" width="100.44">
-      <note default-x="42.82" default-y="-179.24">
+    <measure number="135" width="98.01">
+      <note default-x="41.6" default-y="-179.24">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="136" width="100.44">
-      <note default-x="42.82" default-y="-179.24">
+    <measure number="136" width="98.01">
+      <note default-x="41.6" default-y="-179.24">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="137" width="100.44">
-      <note default-x="42.82" default-y="-179.24">
+    <measure number="137" width="98.01">
+      <note default-x="41.6" default-y="-179.24">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="138" width="166.07">
+    <measure number="138" width="185.56">
       <print new-system="yes">
         <staff-layout number="1">
           <staff-distance>44.62</staff-distance>
           </staff-layout>
         </print>
-      <note default-x="102.2" default-y="-179.24">
+      <note default-x="122.9" default-y="-179.24">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="139" width="100.44">
-      <note default-x="42.82" default-y="-179.24">
+    <measure number="139" width="98.01">
+      <note default-x="41.6" default-y="-179.24">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="140" width="100.44">
-      <note default-x="42.82" default-y="-179.24">
+    <measure number="140" width="98.01">
+      <note default-x="41.6" default-y="-179.24">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="141" width="100.44">
-      <note default-x="42.82" default-y="-179.24">
+    <measure number="141" width="98.01">
+      <note default-x="41.6" default-y="-179.24">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="142" width="100.44">
-      <note default-x="42.82" default-y="-179.24">
+    <measure number="142" width="98.01">
+      <note default-x="41.6" default-y="-179.24">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="143" width="100.44">
-      <note default-x="42.82" default-y="-179.24">
+    <measure number="143" width="98.01">
+      <note default-x="41.6" default-y="-179.24">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="144" width="100.44">
-      <note default-x="42.82" default-y="-179.24">
+    <measure number="144" width="98.01">
+      <note default-x="41.6" default-y="-179.24">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="145" width="100.44">
-      <note default-x="42.82" default-y="-179.24">
+    <measure number="145" width="98.01">
+      <note default-x="41.6" default-y="-179.24">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="146" width="100.44">
-      <note default-x="42.82" default-y="-179.24">
+    <measure number="146" width="98.01">
+      <note default-x="41.6" default-y="-179.24">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="147" width="166.07">
+    <measure number="147" width="185.56">
       <print new-page="yes" page-number="20">
         <staff-layout number="1">
           <staff-distance>44.62</staff-distance>
           </staff-layout>
         </print>
-      <note default-x="102.2" default-y="-179.24">
+      <note default-x="122.9" default-y="-179.24">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="148" width="100.44">
-      <note default-x="42.82" default-y="-179.24">
+    <measure number="148" width="98.01">
+      <note default-x="41.6" default-y="-179.24">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="149" width="100.44">
-      <note default-x="42.82" default-y="-179.24">
+    <measure number="149" width="98.01">
+      <note default-x="41.6" default-y="-179.24">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="150" width="100.44">
-      <note default-x="42.82" default-y="-179.24">
+    <measure number="150" width="98.01">
+      <note default-x="41.6" default-y="-179.24">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="151" width="100.44">
-      <note default-x="42.82" default-y="-179.24">
+    <measure number="151" width="98.01">
+      <note default-x="41.6" default-y="-179.24">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="152" width="100.44">
-      <note default-x="42.82" default-y="-179.24">
+    <measure number="152" width="98.01">
+      <note default-x="41.6" default-y="-179.24">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="153" width="100.44">
-      <note default-x="42.82" default-y="-179.24">
+    <measure number="153" width="98.01">
+      <note default-x="41.6" default-y="-179.24">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="154" width="100.44">
-      <note default-x="42.82" default-y="-179.24">
+    <measure number="154" width="98.01">
+      <note default-x="41.6" default-y="-179.24">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="155" width="100.44">
-      <note default-x="42.82" default-y="-179.24">
+    <measure number="155" width="98.01">
+      <note default-x="41.6" default-y="-179.24">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="156" width="166.07">
+    <measure number="156" width="185.56">
       <print new-system="yes">
         <staff-layout number="1">
           <staff-distance>44.62</staff-distance>
           </staff-layout>
         </print>
-      <note default-x="102.2" default-y="-179.24">
+      <note default-x="122.9" default-y="-179.24">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="157" width="100.44">
-      <note default-x="42.82" default-y="-179.24">
+    <measure number="157" width="98.01">
+      <note default-x="41.6" default-y="-179.24">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="158" width="100.44">
-      <note default-x="42.82" default-y="-179.24">
+    <measure number="158" width="98.01">
+      <note default-x="41.6" default-y="-179.24">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="159" width="100.44">
-      <note default-x="42.82" default-y="-179.24">
+    <measure number="159" width="98.01">
+      <note default-x="41.6" default-y="-179.24">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="160" width="100.44">
-      <note default-x="42.82" default-y="-179.24">
+    <measure number="160" width="98.01">
+      <note default-x="41.6" default-y="-179.24">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="161" width="100.44">
-      <note default-x="42.82" default-y="-179.24">
+    <measure number="161" width="98.01">
+      <note default-x="41.6" default-y="-179.24">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="162" width="100.44">
-      <note default-x="42.82" default-y="-179.24">
+    <measure number="162" width="98.01">
+      <note default-x="41.6" default-y="-179.24">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="163" width="100.44">
-      <note default-x="42.82" default-y="-179.24">
+    <measure number="163" width="98.01">
+      <note default-x="41.6" default-y="-179.24">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="164" width="100.44">
-      <note default-x="42.82" default-y="-179.24">
+    <measure number="164" width="98.01">
+      <note default-x="41.6" default-y="-179.24">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="165" width="166.07">
+    <measure number="165" width="185.56">
       <print new-system="yes">
         <staff-layout number="1">
           <staff-distance>44.62</staff-distance>
           </staff-layout>
         </print>
-      <note default-x="102.2" default-y="-179.24">
+      <note default-x="122.9" default-y="-179.24">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="166" width="100.44">
-      <note default-x="42.82" default-y="-179.24">
+    <measure number="166" width="98.01">
+      <note default-x="41.6" default-y="-179.24">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="167" width="100.44">
-      <note default-x="42.82" default-y="-179.24">
+    <measure number="167" width="98.01">
+      <note default-x="41.6" default-y="-179.24">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="168" width="100.44">
-      <note default-x="42.82" default-y="-179.24">
+    <measure number="168" width="98.01">
+      <note default-x="41.6" default-y="-179.24">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="169" width="100.44">
-      <note default-x="42.82" default-y="-179.24">
+    <measure number="169" width="98.01">
+      <note default-x="41.6" default-y="-179.24">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="170" width="100.44">
-      <note default-x="42.82" default-y="-179.24">
+    <measure number="170" width="98.01">
+      <note default-x="41.6" default-y="-179.24">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="171" width="100.44">
-      <note default-x="42.82" default-y="-179.24">
+    <measure number="171" width="98.01">
+      <note default-x="41.6" default-y="-179.24">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="172" width="100.44">
-      <note default-x="42.82" default-y="-179.24">
+    <measure number="172" width="98.01">
+      <note default-x="41.6" default-y="-179.24">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="173" width="100.44">
-      <note default-x="42.82" default-y="-179.24">
+    <measure number="173" width="98.01">
+      <note default-x="41.6" default-y="-179.24">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="174" width="166.07">
+    <measure number="174" width="185.56">
       <print new-page="yes" page-number="21">
         <staff-layout number="1">
           <staff-distance>44.62</staff-distance>
           </staff-layout>
         </print>
-      <note default-x="102.2" default-y="-179.24">
+      <note default-x="122.9" default-y="-179.24">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="175" width="100.44">
-      <note default-x="42.82" default-y="-179.24">
+    <measure number="175" width="98.01">
+      <note default-x="41.6" default-y="-179.24">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="176" width="100.44">
-      <note default-x="42.82" default-y="-179.24">
+    <measure number="176" width="98.01">
+      <note default-x="41.6" default-y="-179.24">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="177" width="100.44">
-      <note default-x="42.82" default-y="-179.24">
+    <measure number="177" width="98.01">
+      <note default-x="41.6" default-y="-179.24">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="178" width="100.44">
-      <note default-x="42.82" default-y="-179.24">
+    <measure number="178" width="98.01">
+      <note default-x="41.6" default-y="-179.24">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="179" width="100.44">
-      <note default-x="42.82" default-y="-179.24">
+    <measure number="179" width="98.01">
+      <note default-x="41.6" default-y="-179.24">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="180" width="100.44">
-      <note default-x="42.82" default-y="-179.24">
+    <measure number="180" width="98.01">
+      <note default-x="41.6" default-y="-179.24">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="181" width="100.44">
-      <note default-x="42.82" default-y="-179.24">
+    <measure number="181" width="98.01">
+      <note default-x="41.6" default-y="-179.24">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="182" width="100.44">
-      <note default-x="42.82" default-y="-179.24">
+    <measure number="182" width="98.01">
+      <note default-x="41.6" default-y="-179.24">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="183" width="166.07">
+    <measure number="183" width="185.56">
       <print new-system="yes">
         <staff-layout number="1">
           <staff-distance>44.62</staff-distance>
           </staff-layout>
         </print>
-      <note default-x="102.2" default-y="-179.24">
+      <note default-x="122.9" default-y="-179.24">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="184" width="100.44">
-      <note default-x="42.82" default-y="-179.24">
+    <measure number="184" width="98.01">
+      <note default-x="41.6" default-y="-179.24">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="185" width="100.44">
-      <note default-x="42.82" default-y="-179.24">
+    <measure number="185" width="98.01">
+      <note default-x="41.6" default-y="-179.24">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="186" width="100.44">
-      <note default-x="42.82" default-y="-179.24">
+    <measure number="186" width="98.01">
+      <note default-x="41.6" default-y="-179.24">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="187" width="100.44">
-      <note default-x="42.82" default-y="-179.24">
+    <measure number="187" width="98.01">
+      <note default-x="41.6" default-y="-179.24">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="188" width="100.44">
-      <note default-x="42.82" default-y="-179.24">
+    <measure number="188" width="98.01">
+      <note default-x="41.6" default-y="-179.24">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="189" width="100.44">
-      <note default-x="42.82" default-y="-179.24">
+    <measure number="189" width="98.01">
+      <note default-x="41.6" default-y="-179.24">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="190" width="100.44">
-      <note default-x="42.82" default-y="-179.24">
+    <measure number="190" width="98.01">
+      <note default-x="41.6" default-y="-179.24">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="191" width="100.44">
-      <note default-x="42.82" default-y="-179.24">
+    <measure number="191" width="98.01">
+      <note default-x="41.6" default-y="-179.24">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="192" width="485.25">
+    <measure number="192" width="496.21">
       <print new-system="yes">
         <staff-layout number="1">
           <staff-distance>44.62</staff-distance>
           </staff-layout>
         </print>
-      <note default-x="261.79" default-y="-179.24">
+      <note default-x="278.23" default-y="-179.24">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="193" width="484.37">
-      <note default-x="202.41" default-y="-179.24">
+    <measure number="193" width="473.41">
+      <note default-x="196.93" default-y="-179.24">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
@@ -33629,7 +33644,7 @@
           </lyric>
         </note>
       </measure>
-    <measure number="118" width="556.99">
+    <measure number="118" width="534.1">
       <print new-system="yes">
         <staff-layout number="1">
           <staff-distance>88.71</staff-distance>
@@ -33645,14 +33660,14 @@
         <type>half</type>
         <stem>down</stem>
         <notations>
-          <slur type="start" orientation="under" placement="below" bezier-x="35.043594" bezier-y="-26.123138" number="1"/>
+          <slur type="start" orientation="under" placement="below" bezier-x="33.287405" bezier-y="-25.524497" number="1"/>
           </notations>
-        <lyric number="1" default-y="-44.84" relative-y="-30">
+        <lyric number="1" default-y="-44.41" relative-y="-30">
           <syllabic>begin</syllabic>
           <text>no</text>
           </lyric>
         </note>
-      <note default-x="316.66" default-y="-421.13">
+      <note default-x="305.21" default-y="-421.13">
         <pitch>
           <step>A</step>
           <octave>2</octave>
@@ -33662,11 +33677,11 @@
         <type>half</type>
         <stem>up</stem>
         <notations>
-          <slur type="stop" number="1" bezier-x="-37.107107" bezier-y="-23.098364"/>
+          <slur type="stop" number="1" bezier-x="-35.402172" bezier-y="-22.499723"/>
           </notations>
         </note>
       </measure>
-    <measure number="119" width="412.64">
+    <measure number="119" width="435.52">
       <note default-x="12.5" default-y="-401.13">
         <pitch>
           <step>E</step>
@@ -33675,7 +33690,7 @@
         <duration>16</duration>
         <voice>1</voice>
         <type>whole</type>
-        <lyric number="1" default-x="3.08" default-y="-44.84" relative-y="-30">
+        <lyric number="1" default-x="3.08" default-y="-44.41" relative-y="-30">
           <syllabic>end</syllabic>
           <text>bis.</text>
           </lyric>
@@ -33684,564 +33699,569 @@
         <bar-style>light-light</bar-style>
         </barline>
       </measure>
-    <measure number="120" width="166.07">
+    <measure number="120" width="185.56">
       <print new-page="yes" page-number="19">
         <staff-layout number="1">
           <staff-distance>44.62</staff-distance>
           </staff-layout>
         </print>
-      <note default-x="102.2" default-y="-263.86">
+      <attributes>
+        <key>
+          <fifths>3</fifths>
+          </key>
+        </attributes>
+      <note default-x="122.9" default-y="-263.86">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="121" width="100.44">
-      <note default-x="42.82" default-y="-263.86">
+    <measure number="121" width="98.01">
+      <note default-x="41.6" default-y="-263.86">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="122" width="100.44">
-      <note default-x="42.82" default-y="-263.86">
+    <measure number="122" width="98.01">
+      <note default-x="41.6" default-y="-263.86">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="123" width="100.44">
-      <note default-x="42.82" default-y="-263.86">
+    <measure number="123" width="98.01">
+      <note default-x="41.6" default-y="-263.86">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="124" width="100.44">
-      <note default-x="42.82" default-y="-263.86">
+    <measure number="124" width="98.01">
+      <note default-x="41.6" default-y="-263.86">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="125" width="100.44">
-      <note default-x="42.82" default-y="-263.86">
+    <measure number="125" width="98.01">
+      <note default-x="41.6" default-y="-263.86">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="126" width="100.44">
-      <note default-x="42.82" default-y="-263.86">
+    <measure number="126" width="98.01">
+      <note default-x="41.6" default-y="-263.86">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="127" width="100.44">
-      <note default-x="42.82" default-y="-263.86">
+    <measure number="127" width="98.01">
+      <note default-x="41.6" default-y="-263.86">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="128" width="100.44">
-      <note default-x="42.82" default-y="-263.86">
+    <measure number="128" width="98.01">
+      <note default-x="41.6" default-y="-263.86">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="129" width="166.07">
+    <measure number="129" width="185.56">
       <print new-system="yes">
         <staff-layout number="1">
           <staff-distance>44.62</staff-distance>
           </staff-layout>
         </print>
-      <note default-x="102.2" default-y="-263.86">
+      <note default-x="122.9" default-y="-263.86">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="130" width="100.44">
-      <note default-x="42.82" default-y="-263.86">
+    <measure number="130" width="98.01">
+      <note default-x="41.6" default-y="-263.86">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="131" width="100.44">
-      <note default-x="42.82" default-y="-263.86">
+    <measure number="131" width="98.01">
+      <note default-x="41.6" default-y="-263.86">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="132" width="100.44">
-      <note default-x="42.82" default-y="-263.86">
+    <measure number="132" width="98.01">
+      <note default-x="41.6" default-y="-263.86">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="133" width="100.44">
-      <note default-x="42.82" default-y="-263.86">
+    <measure number="133" width="98.01">
+      <note default-x="41.6" default-y="-263.86">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="134" width="100.44">
-      <note default-x="42.82" default-y="-263.86">
+    <measure number="134" width="98.01">
+      <note default-x="41.6" default-y="-263.86">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="135" width="100.44">
-      <note default-x="42.82" default-y="-263.86">
+    <measure number="135" width="98.01">
+      <note default-x="41.6" default-y="-263.86">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="136" width="100.44">
-      <note default-x="42.82" default-y="-263.86">
+    <measure number="136" width="98.01">
+      <note default-x="41.6" default-y="-263.86">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="137" width="100.44">
-      <note default-x="42.82" default-y="-263.86">
+    <measure number="137" width="98.01">
+      <note default-x="41.6" default-y="-263.86">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="138" width="166.07">
+    <measure number="138" width="185.56">
       <print new-system="yes">
         <staff-layout number="1">
           <staff-distance>44.62</staff-distance>
           </staff-layout>
         </print>
-      <note default-x="102.2" default-y="-263.86">
+      <note default-x="122.9" default-y="-263.86">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="139" width="100.44">
-      <note default-x="42.82" default-y="-263.86">
+    <measure number="139" width="98.01">
+      <note default-x="41.6" default-y="-263.86">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="140" width="100.44">
-      <note default-x="42.82" default-y="-263.86">
+    <measure number="140" width="98.01">
+      <note default-x="41.6" default-y="-263.86">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="141" width="100.44">
-      <note default-x="42.82" default-y="-263.86">
+    <measure number="141" width="98.01">
+      <note default-x="41.6" default-y="-263.86">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="142" width="100.44">
-      <note default-x="42.82" default-y="-263.86">
+    <measure number="142" width="98.01">
+      <note default-x="41.6" default-y="-263.86">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="143" width="100.44">
-      <note default-x="42.82" default-y="-263.86">
+    <measure number="143" width="98.01">
+      <note default-x="41.6" default-y="-263.86">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="144" width="100.44">
-      <note default-x="42.82" default-y="-263.86">
+    <measure number="144" width="98.01">
+      <note default-x="41.6" default-y="-263.86">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="145" width="100.44">
-      <note default-x="42.82" default-y="-263.86">
+    <measure number="145" width="98.01">
+      <note default-x="41.6" default-y="-263.86">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="146" width="100.44">
-      <note default-x="42.82" default-y="-263.86">
+    <measure number="146" width="98.01">
+      <note default-x="41.6" default-y="-263.86">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="147" width="166.07">
+    <measure number="147" width="185.56">
       <print new-page="yes" page-number="20">
         <staff-layout number="1">
           <staff-distance>44.62</staff-distance>
           </staff-layout>
         </print>
-      <note default-x="102.2" default-y="-263.86">
+      <note default-x="122.9" default-y="-263.86">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="148" width="100.44">
-      <note default-x="42.82" default-y="-263.86">
+    <measure number="148" width="98.01">
+      <note default-x="41.6" default-y="-263.86">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="149" width="100.44">
-      <note default-x="42.82" default-y="-263.86">
+    <measure number="149" width="98.01">
+      <note default-x="41.6" default-y="-263.86">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="150" width="100.44">
-      <note default-x="42.82" default-y="-263.86">
+    <measure number="150" width="98.01">
+      <note default-x="41.6" default-y="-263.86">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="151" width="100.44">
-      <note default-x="42.82" default-y="-263.86">
+    <measure number="151" width="98.01">
+      <note default-x="41.6" default-y="-263.86">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="152" width="100.44">
-      <note default-x="42.82" default-y="-263.86">
+    <measure number="152" width="98.01">
+      <note default-x="41.6" default-y="-263.86">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="153" width="100.44">
-      <note default-x="42.82" default-y="-263.86">
+    <measure number="153" width="98.01">
+      <note default-x="41.6" default-y="-263.86">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="154" width="100.44">
-      <note default-x="42.82" default-y="-263.86">
+    <measure number="154" width="98.01">
+      <note default-x="41.6" default-y="-263.86">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="155" width="100.44">
-      <note default-x="42.82" default-y="-263.86">
+    <measure number="155" width="98.01">
+      <note default-x="41.6" default-y="-263.86">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="156" width="166.07">
+    <measure number="156" width="185.56">
       <print new-system="yes">
         <staff-layout number="1">
           <staff-distance>44.62</staff-distance>
           </staff-layout>
         </print>
-      <note default-x="102.2" default-y="-263.86">
+      <note default-x="122.9" default-y="-263.86">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="157" width="100.44">
-      <note default-x="42.82" default-y="-263.86">
+    <measure number="157" width="98.01">
+      <note default-x="41.6" default-y="-263.86">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="158" width="100.44">
-      <note default-x="42.82" default-y="-263.86">
+    <measure number="158" width="98.01">
+      <note default-x="41.6" default-y="-263.86">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="159" width="100.44">
-      <note default-x="42.82" default-y="-263.86">
+    <measure number="159" width="98.01">
+      <note default-x="41.6" default-y="-263.86">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="160" width="100.44">
-      <note default-x="42.82" default-y="-263.86">
+    <measure number="160" width="98.01">
+      <note default-x="41.6" default-y="-263.86">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="161" width="100.44">
-      <note default-x="42.82" default-y="-263.86">
+    <measure number="161" width="98.01">
+      <note default-x="41.6" default-y="-263.86">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="162" width="100.44">
-      <note default-x="42.82" default-y="-263.86">
+    <measure number="162" width="98.01">
+      <note default-x="41.6" default-y="-263.86">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="163" width="100.44">
-      <note default-x="42.82" default-y="-263.86">
+    <measure number="163" width="98.01">
+      <note default-x="41.6" default-y="-263.86">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="164" width="100.44">
-      <note default-x="42.82" default-y="-263.86">
+    <measure number="164" width="98.01">
+      <note default-x="41.6" default-y="-263.86">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="165" width="166.07">
+    <measure number="165" width="185.56">
       <print new-system="yes">
         <staff-layout number="1">
           <staff-distance>44.62</staff-distance>
           </staff-layout>
         </print>
-      <note default-x="102.2" default-y="-263.86">
+      <note default-x="122.9" default-y="-263.86">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="166" width="100.44">
-      <note default-x="42.82" default-y="-263.86">
+    <measure number="166" width="98.01">
+      <note default-x="41.6" default-y="-263.86">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="167" width="100.44">
-      <note default-x="42.82" default-y="-263.86">
+    <measure number="167" width="98.01">
+      <note default-x="41.6" default-y="-263.86">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="168" width="100.44">
-      <note default-x="42.82" default-y="-263.86">
+    <measure number="168" width="98.01">
+      <note default-x="41.6" default-y="-263.86">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="169" width="100.44">
-      <note default-x="42.82" default-y="-263.86">
+    <measure number="169" width="98.01">
+      <note default-x="41.6" default-y="-263.86">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="170" width="100.44">
-      <note default-x="42.82" default-y="-263.86">
+    <measure number="170" width="98.01">
+      <note default-x="41.6" default-y="-263.86">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="171" width="100.44">
-      <note default-x="42.82" default-y="-263.86">
+    <measure number="171" width="98.01">
+      <note default-x="41.6" default-y="-263.86">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="172" width="100.44">
-      <note default-x="42.82" default-y="-263.86">
+    <measure number="172" width="98.01">
+      <note default-x="41.6" default-y="-263.86">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="173" width="100.44">
-      <note default-x="42.82" default-y="-263.86">
+    <measure number="173" width="98.01">
+      <note default-x="41.6" default-y="-263.86">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="174" width="166.07">
+    <measure number="174" width="185.56">
       <print new-page="yes" page-number="21">
         <staff-layout number="1">
           <staff-distance>44.62</staff-distance>
           </staff-layout>
         </print>
-      <note default-x="102.2" default-y="-263.86">
+      <note default-x="122.9" default-y="-263.86">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="175" width="100.44">
-      <note default-x="42.82" default-y="-263.86">
+    <measure number="175" width="98.01">
+      <note default-x="41.6" default-y="-263.86">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="176" width="100.44">
-      <note default-x="42.82" default-y="-263.86">
+    <measure number="176" width="98.01">
+      <note default-x="41.6" default-y="-263.86">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="177" width="100.44">
-      <note default-x="42.82" default-y="-263.86">
+    <measure number="177" width="98.01">
+      <note default-x="41.6" default-y="-263.86">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="178" width="100.44">
-      <note default-x="42.82" default-y="-263.86">
+    <measure number="178" width="98.01">
+      <note default-x="41.6" default-y="-263.86">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="179" width="100.44">
-      <note default-x="42.82" default-y="-263.86">
+    <measure number="179" width="98.01">
+      <note default-x="41.6" default-y="-263.86">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="180" width="100.44">
-      <note default-x="42.82" default-y="-263.86">
+    <measure number="180" width="98.01">
+      <note default-x="41.6" default-y="-263.86">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="181" width="100.44">
-      <note default-x="42.82" default-y="-263.86">
+    <measure number="181" width="98.01">
+      <note default-x="41.6" default-y="-263.86">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="182" width="100.44">
-      <note default-x="42.82" default-y="-263.86">
+    <measure number="182" width="98.01">
+      <note default-x="41.6" default-y="-263.86">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="183" width="166.07">
+    <measure number="183" width="185.56">
       <print new-system="yes">
         <staff-layout number="1">
           <staff-distance>44.62</staff-distance>
           </staff-layout>
         </print>
-      <note default-x="102.2" default-y="-263.86">
+      <note default-x="122.9" default-y="-263.86">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="184" width="100.44">
-      <note default-x="42.82" default-y="-263.86">
+    <measure number="184" width="98.01">
+      <note default-x="41.6" default-y="-263.86">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="185" width="100.44">
-      <note default-x="42.82" default-y="-263.86">
+    <measure number="185" width="98.01">
+      <note default-x="41.6" default-y="-263.86">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="186" width="100.44">
-      <note default-x="42.82" default-y="-263.86">
+    <measure number="186" width="98.01">
+      <note default-x="41.6" default-y="-263.86">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="187" width="100.44">
-      <note default-x="42.82" default-y="-263.86">
+    <measure number="187" width="98.01">
+      <note default-x="41.6" default-y="-263.86">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="188" width="100.44">
-      <note default-x="42.82" default-y="-263.86">
+    <measure number="188" width="98.01">
+      <note default-x="41.6" default-y="-263.86">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="189" width="100.44">
-      <note default-x="42.82" default-y="-263.86">
+    <measure number="189" width="98.01">
+      <note default-x="41.6" default-y="-263.86">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="190" width="100.44">
-      <note default-x="42.82" default-y="-263.86">
+    <measure number="190" width="98.01">
+      <note default-x="41.6" default-y="-263.86">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="191" width="100.44">
-      <note default-x="42.82" default-y="-263.86">
+    <measure number="191" width="98.01">
+      <note default-x="41.6" default-y="-263.86">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="192" width="485.25">
+    <measure number="192" width="496.21">
       <print new-system="yes">
         <staff-layout number="1">
           <staff-distance>44.62</staff-distance>
           </staff-layout>
         </print>
-      <note default-x="261.79" default-y="-263.86">
+      <note default-x="278.23" default-y="-263.86">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="193" width="484.37">
-      <note default-x="202.41" default-y="-263.86">
+    <measure number="193" width="473.41">
+      <note default-x="196.93" default-y="-263.86">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
@@ -44069,7 +44089,7 @@
         <type>half</type>
         </note>
       </measure>
-    <measure number="118" width="556.99">
+    <measure number="118" width="534.1">
       <print new-system="yes">
         <staff-layout number="1">
           <staff-distance>106.45</staff-distance>
@@ -44085,7 +44105,7 @@
         <type>half</type>
         <stem>down</stem>
         </note>
-      <note default-x="316.66" default-y="-567.59">
+      <note default-x="305.21" default-y="-567.59">
         <pitch>
           <step>A</step>
           <octave>2</octave>
@@ -44096,7 +44116,7 @@
         <stem>up</stem>
         </note>
       </measure>
-    <measure number="119" width="412.64">
+    <measure number="119" width="435.52">
       <note default-x="12.5" default-y="-547.59">
         <pitch>
           <step>E</step>
@@ -44110,564 +44130,569 @@
         <bar-style>light-light</bar-style>
         </barline>
       </measure>
-    <measure number="120" width="166.07">
+    <measure number="120" width="185.56">
       <print new-page="yes" page-number="19">
         <staff-layout number="1">
           <staff-distance>53.54</staff-distance>
           </staff-layout>
         </print>
-      <note default-x="102.2" default-y="-357.4">
+      <attributes>
+        <key>
+          <fifths>3</fifths>
+          </key>
+        </attributes>
+      <note default-x="122.9" default-y="-357.4">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="121" width="100.44">
-      <note default-x="42.82" default-y="-357.4">
+    <measure number="121" width="98.01">
+      <note default-x="41.6" default-y="-357.4">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="122" width="100.44">
-      <note default-x="42.82" default-y="-357.4">
+    <measure number="122" width="98.01">
+      <note default-x="41.6" default-y="-357.4">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="123" width="100.44">
-      <note default-x="42.82" default-y="-357.4">
+    <measure number="123" width="98.01">
+      <note default-x="41.6" default-y="-357.4">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="124" width="100.44">
-      <note default-x="42.82" default-y="-357.4">
+    <measure number="124" width="98.01">
+      <note default-x="41.6" default-y="-357.4">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="125" width="100.44">
-      <note default-x="42.82" default-y="-357.4">
+    <measure number="125" width="98.01">
+      <note default-x="41.6" default-y="-357.4">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="126" width="100.44">
-      <note default-x="42.82" default-y="-357.4">
+    <measure number="126" width="98.01">
+      <note default-x="41.6" default-y="-357.4">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="127" width="100.44">
-      <note default-x="42.82" default-y="-357.4">
+    <measure number="127" width="98.01">
+      <note default-x="41.6" default-y="-357.4">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="128" width="100.44">
-      <note default-x="42.82" default-y="-357.4">
+    <measure number="128" width="98.01">
+      <note default-x="41.6" default-y="-357.4">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="129" width="166.07">
+    <measure number="129" width="185.56">
       <print new-system="yes">
         <staff-layout number="1">
           <staff-distance>53.54</staff-distance>
           </staff-layout>
         </print>
-      <note default-x="102.2" default-y="-357.4">
+      <note default-x="122.9" default-y="-357.4">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="130" width="100.44">
-      <note default-x="42.82" default-y="-357.4">
+    <measure number="130" width="98.01">
+      <note default-x="41.6" default-y="-357.4">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="131" width="100.44">
-      <note default-x="42.82" default-y="-357.4">
+    <measure number="131" width="98.01">
+      <note default-x="41.6" default-y="-357.4">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="132" width="100.44">
-      <note default-x="42.82" default-y="-357.4">
+    <measure number="132" width="98.01">
+      <note default-x="41.6" default-y="-357.4">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="133" width="100.44">
-      <note default-x="42.82" default-y="-357.4">
+    <measure number="133" width="98.01">
+      <note default-x="41.6" default-y="-357.4">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="134" width="100.44">
-      <note default-x="42.82" default-y="-357.4">
+    <measure number="134" width="98.01">
+      <note default-x="41.6" default-y="-357.4">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="135" width="100.44">
-      <note default-x="42.82" default-y="-357.4">
+    <measure number="135" width="98.01">
+      <note default-x="41.6" default-y="-357.4">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="136" width="100.44">
-      <note default-x="42.82" default-y="-357.4">
+    <measure number="136" width="98.01">
+      <note default-x="41.6" default-y="-357.4">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="137" width="100.44">
-      <note default-x="42.82" default-y="-357.4">
+    <measure number="137" width="98.01">
+      <note default-x="41.6" default-y="-357.4">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="138" width="166.07">
+    <measure number="138" width="185.56">
       <print new-system="yes">
         <staff-layout number="1">
           <staff-distance>53.54</staff-distance>
           </staff-layout>
         </print>
-      <note default-x="102.2" default-y="-357.4">
+      <note default-x="122.9" default-y="-357.4">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="139" width="100.44">
-      <note default-x="42.82" default-y="-357.4">
+    <measure number="139" width="98.01">
+      <note default-x="41.6" default-y="-357.4">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="140" width="100.44">
-      <note default-x="42.82" default-y="-357.4">
+    <measure number="140" width="98.01">
+      <note default-x="41.6" default-y="-357.4">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="141" width="100.44">
-      <note default-x="42.82" default-y="-357.4">
+    <measure number="141" width="98.01">
+      <note default-x="41.6" default-y="-357.4">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="142" width="100.44">
-      <note default-x="42.82" default-y="-357.4">
+    <measure number="142" width="98.01">
+      <note default-x="41.6" default-y="-357.4">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="143" width="100.44">
-      <note default-x="42.82" default-y="-357.4">
+    <measure number="143" width="98.01">
+      <note default-x="41.6" default-y="-357.4">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="144" width="100.44">
-      <note default-x="42.82" default-y="-357.4">
+    <measure number="144" width="98.01">
+      <note default-x="41.6" default-y="-357.4">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="145" width="100.44">
-      <note default-x="42.82" default-y="-357.4">
+    <measure number="145" width="98.01">
+      <note default-x="41.6" default-y="-357.4">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="146" width="100.44">
-      <note default-x="42.82" default-y="-357.4">
+    <measure number="146" width="98.01">
+      <note default-x="41.6" default-y="-357.4">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="147" width="166.07">
+    <measure number="147" width="185.56">
       <print new-page="yes" page-number="20">
         <staff-layout number="1">
           <staff-distance>53.54</staff-distance>
           </staff-layout>
         </print>
-      <note default-x="102.2" default-y="-357.4">
+      <note default-x="122.9" default-y="-357.4">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="148" width="100.44">
-      <note default-x="42.82" default-y="-357.4">
+    <measure number="148" width="98.01">
+      <note default-x="41.6" default-y="-357.4">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="149" width="100.44">
-      <note default-x="42.82" default-y="-357.4">
+    <measure number="149" width="98.01">
+      <note default-x="41.6" default-y="-357.4">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="150" width="100.44">
-      <note default-x="42.82" default-y="-357.4">
+    <measure number="150" width="98.01">
+      <note default-x="41.6" default-y="-357.4">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="151" width="100.44">
-      <note default-x="42.82" default-y="-357.4">
+    <measure number="151" width="98.01">
+      <note default-x="41.6" default-y="-357.4">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="152" width="100.44">
-      <note default-x="42.82" default-y="-357.4">
+    <measure number="152" width="98.01">
+      <note default-x="41.6" default-y="-357.4">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="153" width="100.44">
-      <note default-x="42.82" default-y="-357.4">
+    <measure number="153" width="98.01">
+      <note default-x="41.6" default-y="-357.4">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="154" width="100.44">
-      <note default-x="42.82" default-y="-357.4">
+    <measure number="154" width="98.01">
+      <note default-x="41.6" default-y="-357.4">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="155" width="100.44">
-      <note default-x="42.82" default-y="-357.4">
+    <measure number="155" width="98.01">
+      <note default-x="41.6" default-y="-357.4">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="156" width="166.07">
+    <measure number="156" width="185.56">
       <print new-system="yes">
         <staff-layout number="1">
           <staff-distance>53.54</staff-distance>
           </staff-layout>
         </print>
-      <note default-x="102.2" default-y="-357.4">
+      <note default-x="122.9" default-y="-357.4">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="157" width="100.44">
-      <note default-x="42.82" default-y="-357.4">
+    <measure number="157" width="98.01">
+      <note default-x="41.6" default-y="-357.4">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="158" width="100.44">
-      <note default-x="42.82" default-y="-357.4">
+    <measure number="158" width="98.01">
+      <note default-x="41.6" default-y="-357.4">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="159" width="100.44">
-      <note default-x="42.82" default-y="-357.4">
+    <measure number="159" width="98.01">
+      <note default-x="41.6" default-y="-357.4">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="160" width="100.44">
-      <note default-x="42.82" default-y="-357.4">
+    <measure number="160" width="98.01">
+      <note default-x="41.6" default-y="-357.4">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="161" width="100.44">
-      <note default-x="42.82" default-y="-357.4">
+    <measure number="161" width="98.01">
+      <note default-x="41.6" default-y="-357.4">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="162" width="100.44">
-      <note default-x="42.82" default-y="-357.4">
+    <measure number="162" width="98.01">
+      <note default-x="41.6" default-y="-357.4">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="163" width="100.44">
-      <note default-x="42.82" default-y="-357.4">
+    <measure number="163" width="98.01">
+      <note default-x="41.6" default-y="-357.4">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="164" width="100.44">
-      <note default-x="42.82" default-y="-357.4">
+    <measure number="164" width="98.01">
+      <note default-x="41.6" default-y="-357.4">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="165" width="166.07">
+    <measure number="165" width="185.56">
       <print new-system="yes">
         <staff-layout number="1">
           <staff-distance>53.54</staff-distance>
           </staff-layout>
         </print>
-      <note default-x="102.2" default-y="-357.4">
+      <note default-x="122.9" default-y="-357.4">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="166" width="100.44">
-      <note default-x="42.82" default-y="-357.4">
+    <measure number="166" width="98.01">
+      <note default-x="41.6" default-y="-357.4">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="167" width="100.44">
-      <note default-x="42.82" default-y="-357.4">
+    <measure number="167" width="98.01">
+      <note default-x="41.6" default-y="-357.4">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="168" width="100.44">
-      <note default-x="42.82" default-y="-357.4">
+    <measure number="168" width="98.01">
+      <note default-x="41.6" default-y="-357.4">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="169" width="100.44">
-      <note default-x="42.82" default-y="-357.4">
+    <measure number="169" width="98.01">
+      <note default-x="41.6" default-y="-357.4">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="170" width="100.44">
-      <note default-x="42.82" default-y="-357.4">
+    <measure number="170" width="98.01">
+      <note default-x="41.6" default-y="-357.4">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="171" width="100.44">
-      <note default-x="42.82" default-y="-357.4">
+    <measure number="171" width="98.01">
+      <note default-x="41.6" default-y="-357.4">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="172" width="100.44">
-      <note default-x="42.82" default-y="-357.4">
+    <measure number="172" width="98.01">
+      <note default-x="41.6" default-y="-357.4">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="173" width="100.44">
-      <note default-x="42.82" default-y="-357.4">
+    <measure number="173" width="98.01">
+      <note default-x="41.6" default-y="-357.4">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="174" width="166.07">
+    <measure number="174" width="185.56">
       <print new-page="yes" page-number="21">
         <staff-layout number="1">
           <staff-distance>53.54</staff-distance>
           </staff-layout>
         </print>
-      <note default-x="102.2" default-y="-357.4">
+      <note default-x="122.9" default-y="-357.4">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="175" width="100.44">
-      <note default-x="42.82" default-y="-357.4">
+    <measure number="175" width="98.01">
+      <note default-x="41.6" default-y="-357.4">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="176" width="100.44">
-      <note default-x="42.82" default-y="-357.4">
+    <measure number="176" width="98.01">
+      <note default-x="41.6" default-y="-357.4">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="177" width="100.44">
-      <note default-x="42.82" default-y="-357.4">
+    <measure number="177" width="98.01">
+      <note default-x="41.6" default-y="-357.4">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="178" width="100.44">
-      <note default-x="42.82" default-y="-357.4">
+    <measure number="178" width="98.01">
+      <note default-x="41.6" default-y="-357.4">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="179" width="100.44">
-      <note default-x="42.82" default-y="-357.4">
+    <measure number="179" width="98.01">
+      <note default-x="41.6" default-y="-357.4">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="180" width="100.44">
-      <note default-x="42.82" default-y="-357.4">
+    <measure number="180" width="98.01">
+      <note default-x="41.6" default-y="-357.4">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="181" width="100.44">
-      <note default-x="42.82" default-y="-357.4">
+    <measure number="181" width="98.01">
+      <note default-x="41.6" default-y="-357.4">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="182" width="100.44">
-      <note default-x="42.82" default-y="-357.4">
+    <measure number="182" width="98.01">
+      <note default-x="41.6" default-y="-357.4">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="183" width="166.07">
+    <measure number="183" width="185.56">
       <print new-system="yes">
         <staff-layout number="1">
           <staff-distance>53.54</staff-distance>
           </staff-layout>
         </print>
-      <note default-x="102.2" default-y="-357.4">
+      <note default-x="122.9" default-y="-357.4">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="184" width="100.44">
-      <note default-x="42.82" default-y="-357.4">
+    <measure number="184" width="98.01">
+      <note default-x="41.6" default-y="-357.4">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="185" width="100.44">
-      <note default-x="42.82" default-y="-357.4">
+    <measure number="185" width="98.01">
+      <note default-x="41.6" default-y="-357.4">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="186" width="100.44">
-      <note default-x="42.82" default-y="-357.4">
+    <measure number="186" width="98.01">
+      <note default-x="41.6" default-y="-357.4">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="187" width="100.44">
-      <note default-x="42.82" default-y="-357.4">
+    <measure number="187" width="98.01">
+      <note default-x="41.6" default-y="-357.4">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="188" width="100.44">
-      <note default-x="42.82" default-y="-357.4">
+    <measure number="188" width="98.01">
+      <note default-x="41.6" default-y="-357.4">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="189" width="100.44">
-      <note default-x="42.82" default-y="-357.4">
+    <measure number="189" width="98.01">
+      <note default-x="41.6" default-y="-357.4">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="190" width="100.44">
-      <note default-x="42.82" default-y="-357.4">
+    <measure number="190" width="98.01">
+      <note default-x="41.6" default-y="-357.4">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="191" width="100.44">
-      <note default-x="42.82" default-y="-357.4">
+    <measure number="191" width="98.01">
+      <note default-x="41.6" default-y="-357.4">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="192" width="485.25">
+    <measure number="192" width="496.21">
       <print new-system="yes">
         <staff-layout number="1">
           <staff-distance>53.54</staff-distance>
           </staff-layout>
         </print>
-      <note default-x="261.79" default-y="-357.4">
+      <note default-x="278.23" default-y="-357.4">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>
         </note>
       </measure>
-    <measure number="193" width="484.37">
-      <note default-x="202.41" default-y="-357.4">
+    <measure number="193" width="473.41">
+      <note default-x="196.93" default-y="-357.4">
         <rest measure="yes"/>
         <duration>16</duration>
         <voice>1</voice>

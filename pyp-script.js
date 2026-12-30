@@ -11396,12 +11396,14 @@
     function formatScoreFileLabel(fileName) {
         const base = String(fileName || '')
             .replace(/^.*[\\/]/, '')
-            .replace(/\.(mxl|musicxml|xml|midi|mid)$/i, '');
-        const words = base.split(/[_\s-]+/).filter(Boolean);
+            .replace(/\.(mxl|musicxml|xml|midi|mid)$/i, '')
+            .trim();
+        const words = (base.includes(' ') ? base.split(/[\s_]+/) : base.split(/[_\s-]+/)).filter(Boolean);
         return words
             .map((w) => {
-                if (/^bwv\d+$/i.test(w)) return w.toUpperCase();
-                if (/^\d+$/.test(w)) return w;
+                if (w === '-' || w === '–' || w === '—') return w;
+                if (/^(bwv|zwv|hwv|rv|kv|twv|swv)\d+[a-z]?$/i.test(w)) return w.toUpperCase();
+                if (/^\d+\.?$/.test(w)) return w;
                 return w.charAt(0).toUpperCase() + w.slice(1);
             })
             .join(' ');
