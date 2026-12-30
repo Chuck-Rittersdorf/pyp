@@ -56,6 +56,26 @@
         return /iPhone|iPad|iPod/i.test(ua) || isTouchMac;
     }
 
+    /**
+     * Always resolve the active Tone.js v15 Context, Transport, and Draw instances dynamically.
+     * After Tone.setContext(playbackCtx) on mobile, the legacy Tone.Transport / Tone.context / Tone.Draw
+     * aliases remain bound to the orphaned initial default context instead of the active mobile context!
+     */
+    function getToneContext() {
+        if (typeof Tone === 'undefined') return null;
+        return typeof Tone.getContext === 'function' ? Tone.getContext() : Tone.context;
+    }
+
+    function getToneTransport() {
+        if (typeof Tone === 'undefined') return null;
+        return typeof Tone.getTransport === 'function' ? Tone.getTransport() : Tone.Transport;
+    }
+
+    function getToneDraw() {
+        if (typeof Tone === 'undefined') return null;
+        return typeof Tone.getDraw === 'function' ? Tone.getDraw() : Tone.Draw;
+    }
+
     const SALAMANDER_PIANO_URLS = buildUrlMap(CONFIG.SALAMANDER_BASE_URL, {
         'A0': 'A0.mp3', 'C1': 'C1.mp3', 'D#1': 'Ds1.mp3', 'F#1': 'Fs1.mp3',
         'A1': 'A1.mp3', 'C2': 'C2.mp3', 'D#2': 'Ds2.mp3', 'F#2': 'Fs2.mp3',
@@ -928,7 +948,7 @@
     }
 
     function getTicksPerWhole() {
-        const ppq = (typeof Tone !== 'undefined' && Tone.Transport && Tone.Transport.PPQ) ? Tone.Transport.PPQ : 192;
+        const ppq = (typeof Tone !== 'undefined' && getToneTransport() && getToneTransport().PPQ) ? getToneTransport().PPQ : 192;
         return 4 * ppq;
     }
 
@@ -1976,7 +1996,7 @@
         const rawCtx = getRawAudioContext();
         if (!rawCtx) return;
 
-        if (!rebindDefaultSink && rawCtx.state === 'running' && Tone.context?.state === 'running') {
+        if (!rebindDefaultSink && rawCtx.state === 'running' && getToneContext()?.state === 'running') {
             return;
         }
 
@@ -1990,16 +2010,16 @@
             if (rawCtx.state === 'suspended' || rawCtx.state === 'interrupted') {
                 await rawCtx.resume();
             }
-            if (typeof Tone.start === 'function' && Tone.context?.state !== 'running') {
+            if (typeof Tone.start === 'function' && getToneContext()?.state !== 'running') {
                 await Tone.start();
             }
         } catch (_) { /* ignore */ }
 
         if (state.isPlaying) {
             claimOsAudioFocus();
-            if (Tone.Transport.state !== 'started') {
+            if (getToneTransport().state !== 'started') {
                 try {
-                    Tone.Transport.start(Tone.now());
+                    getToneTransport().start(Tone.now());
                 } catch (_) { /* ignore */ }
             }
         }
@@ -2347,12 +2367,12 @@
             state.tempoPart = new Tone.Part((audioTime, ev) => {
                 const effBpm = Math.max(10, ev.bpm * (state.tempoPercent / 100));
                 try {
-                    Tone.Transport.bpm.setValueAtTime(effBpm, audioTime);
+                    getToneTransport().bpm.setValueAtTime(effBpm, audioTime);
                 } catch (_) {
-                    Tone.Transport.bpm.value = effBpm;
+                    getToneTransport().bpm.value = effBpm;
                 }
-                if (typeof Tone.Draw?.schedule === 'function') {
-                    Tone.Draw.schedule(() => {
+                if (typeof getToneDraw()?.schedule === 'function') {
+                    getToneDraw().schedule(() => {
                         if (state.isPlaying) {
                             state.activeBarBaseBpm = ev.bpm;
                             updateTempoReadoutUI();
@@ -3854,7 +3874,7 @@
 
         // Sync cursor & camera to the live musical position without pausing or restarting Tone.Transport
         const liveTicks = state.isPlaying
-            ? Math.max(0, Math.min(state.totalMusicalTicks, Tone.Transport.ticks))
+            ? Math.max(0, Math.min(state.totalMusicalTicks, getToneTransport().ticks))
             : state.currentTicks;
         state.currentTicks = liveTicks;
         state.smoothTicks = liveTicks;
@@ -4535,7 +4555,7 @@
      * so the visual cursor never leads ahead of the sound on mobile or desktop devices.
      */
     function getAudibleTransportTicks() {
-        const rawTicks = Math.max(0, Tone.Transport.ticks);
+        const rawTicks = Math.max(0, getToneTransport().ticks);
         if (!state.audioInitialized) return rawTicks;
 
         const ctx = (typeof Tone.getContext === 'function' ? Tone.getContext() : Tone.context) || {};
@@ -4576,14 +4596,14 @@
             const rawCtx = getRawAudioContext();
             if (rawCtx && (rawCtx.state === 'suspended' || rawCtx.state === 'interrupted')) {
                 keepAudioContextAlive(false);
-            } else if (state.audioInitialized && Tone.Transport.state !== 'started') {
+            } else if (state.audioInitialized && getToneTransport().state !== 'started') {
                 try {
-                    Tone.Transport.start(Tone.now());
+                    getToneTransport().start(Tone.now());
                 } catch (_) { /* ignore */ }
             }
         }
 
-        const rawTicks = Math.max(0, Tone.Transport.ticks);
+        const rawTicks = Math.max(0, getToneTransport().ticks);
         const audibleTicks = getAudibleTransportTicks();
 
         // 1. Handle A-B Bar Loop seamlessly (with optional Melisma Trainer 50% -> 110% auto +5% speed-up)
@@ -4696,7 +4716,7 @@
             state.rafId = null;
         }
         if (state.audioInitialized) {
-            Tone.Transport.stop();
+            getToneTransport().stop();
         }
         releaseOsAudioFocus();
         releaseScreenWakeLock();
@@ -4715,14 +4735,14 @@
         clearPendingAuditionTimers();
 
         // 1. Pause transport & silence ringing notes immediately
-        Tone.Transport.pause();
+        getToneTransport().pause();
         cutOffAllInstruments(Tone.now());
         clearAllNoteHighlights();
 
         const targetBaseBpm = getBaseBpmAtTicks(targetTicks);
         state.activeBarBaseBpm = targetBaseBpm;
-        try { Tone.Transport.bpm.cancelScheduledValues(Tone.now()); } catch (_) { /* ignore */ }
-        Tone.Transport.bpm.value = getEffectiveBpm();
+        try { getToneTransport().bpm.cancelScheduledValues(Tone.now()); } catch (_) { /* ignore */ }
+        getToneTransport().bpm.value = getEffectiveBpm();
         updateTempoReadoutUI();
 
         // 2. Reuse existing Tone.Part in <0.1ms and complete all cursor/DOM updates BEFORE restarting the audio clock
@@ -4748,8 +4768,8 @@
 
         // 3. Lock exact tick and restart transport at Tone.now() so zero musical time is lost during the jump
         state.lastFrameTime = performance.now();
-        Tone.Transport.ticks = targetTicks;
-        Tone.Transport.start(Tone.now());
+        getToneTransport().ticks = targetTicks;
+        getToneTransport().start(Tone.now());
     }
 
     // ===========================================
@@ -4792,8 +4812,8 @@
 
         // Ensure base tempo is accurate for startTicks and clear any stale scheduled BPM ramps
         state.activeBarBaseBpm = getBaseBpmAtTicks(startTicks);
-        try { Tone.Transport.bpm.cancelScheduledValues(Tone.now()); } catch (_) { /* ignore */ }
-        Tone.Transport.bpm.value = getEffectiveBpm();
+        try { getToneTransport().bpm.cancelScheduledValues(Tone.now()); } catch (_) { /* ignore */ }
+        getToneTransport().bpm.value = getEffectiveBpm();
         updateTempoReadoutUI();
 
         // Sync cursor & transport to startTicks
@@ -4818,7 +4838,7 @@
             buildAllPartInstrumentsImmediate({ forceRebuild: false });
         }
 
-        Tone.Transport.pause();
+        getToneTransport().pause();
         ensureTonePartsScheduled();
         highlightStepNotes(state.currentStepIndex);
 
@@ -4827,8 +4847,8 @@
         state.lastFrameTime = performance.now();
         updatePlayPauseButtonUI();
 
-        Tone.Transport.ticks = startTicks;
-        Tone.Transport.start(Tone.now());
+        getToneTransport().ticks = startTicks;
+        getToneTransport().start(Tone.now());
 
         if (state.rafId) cancelAnimationFrame(state.rafId);
         state.rafId = requestAnimationFrame(playbackFrameLoop);
@@ -4837,7 +4857,7 @@
     function pausePlayback(updateUI = true) {
         if (!state.isPlaying) return;
 
-        state.currentTicks = Math.max(0, Math.min(state.totalMusicalTicks, Tone.Transport.ticks));
+        state.currentTicks = Math.max(0, Math.min(state.totalMusicalTicks, getToneTransport().ticks));
         state.smoothTicks = state.currentTicks;
         state.isPlaying = false;
 
@@ -4846,8 +4866,8 @@
             state.rafId = null;
         }
 
-        if (state.audioInitialized && Tone.Transport.state === 'started') {
-            Tone.Transport.pause();
+        if (state.audioInitialized && getToneTransport().state === 'started') {
+            getToneTransport().pause();
         }
         releaseOsAudioFocus();
         releaseScreenWakeLock();
@@ -4872,7 +4892,7 @@
             pausePlayback(false);
         }
         if (state.audioInitialized) {
-            Tone.Transport.stop();
+            getToneTransport().stop();
         }
         releaseAllInstruments();
         clearAllNoteHighlights();
@@ -4910,14 +4930,14 @@
         state.currentTicks = snappedTicks;
         state.smoothTicks = snappedTicks;
         if (state.audioInitialized) {
-            Tone.Transport.ticks = snappedTicks;
+            getToneTransport().ticks = snappedTicks;
         }
 
         const seekBaseBpm = getBaseBpmAtTicks(snappedTicks);
         state.activeBarBaseBpm = seekBaseBpm;
         if (state.audioInitialized) {
-            try { Tone.Transport.bpm.cancelScheduledValues(Tone.now()); } catch (_) { /* ignore */ }
-            Tone.Transport.bpm.value = getEffectiveBpm();
+            try { getToneTransport().bpm.cancelScheduledValues(Tone.now()); } catch (_) { /* ignore */ }
+            getToneTransport().bpm.value = getEffectiveBpm();
         }
         updateTempoReadoutUI();
 
@@ -5155,11 +5175,11 @@
     function applyTempoPercent(pct) {
         state.tempoPercent = Math.max(CONFIG.MIN_TEMPO_PERCENT, Math.min(CONFIG.MAX_TEMPO_PERCENT, Math.round(pct)));
         if (state.audioInitialized) {
-            const refTicks = state.isPlaying ? Math.max(0, Tone.Transport.ticks) : state.currentTicks;
+            const refTicks = state.isPlaying ? Math.max(0, getToneTransport().ticks) : state.currentTicks;
             const liveBase = getBaseBpmAtTicks(refTicks);
             state.activeBarBaseBpm = liveBase;
-            try { Tone.Transport.bpm.cancelScheduledValues(Tone.now()); } catch (_) { /* ignore */ }
-            Tone.Transport.bpm.value = Math.max(10, liveBase * (state.tempoPercent / 100));
+            try { getToneTransport().bpm.cancelScheduledValues(Tone.now()); } catch (_) { /* ignore */ }
+            getToneTransport().bpm.value = Math.max(10, liveBase * (state.tempoPercent / 100));
         }
         updateTempoReadoutUI();
     }
@@ -10462,8 +10482,8 @@
             pausePlayback(false);
         }
         if (state.audioInitialized) {
-            Tone.Transport.stop();
-            Tone.Transport.ticks = 0;
+            getToneTransport().stop();
+            getToneTransport().ticks = 0;
         }
         disposeToneParts();
         disposePartAudioNodes();
@@ -13224,8 +13244,8 @@
             pausePlayback(false);
         }
         if (state.audioInitialized) {
-            Tone.Transport.stop();
-            Tone.Transport.ticks = 0;
+            getToneTransport().stop();
+            getToneTransport().ticks = 0;
         }
         cutOffAllInstruments(Tone.now());
         releaseScreenWakeLock();
