@@ -27,7 +27,7 @@
         ZOOM_STEP: 0.1,
         CONTINUOUS_CURSOR_ANCHOR_X: 0.50, // Keep cursor centered in middle (50%) for MuseScore 4 smooth right-to-left panning
         PAGE_SCROLL_TOP_ANCHOR: 0.22,
-        CURSOR_COLOR: '#0288D1',
+        CURSOR_COLOR: '#3B49DF',
         CURSOR_ALPHA: 0.45,
         MAX_CURSOR_STEPS: 60000,
         DEFAULT_PITCH_HZ: 440,
@@ -5767,8 +5767,8 @@
                     const widthPct = Math.max(0.6, Math.min(100 - leftPct, ((sec.endTicks - sec.startTicks) / state.totalMusicalTicks) * 100));
                     const mark = document.createElement('div');
                     mark.className = `timeline-saved-section-mark ${shadeClass}`;
-                    mark.style.left = `calc(7px + (100% - 14px) * ${(leftPct / 100).toFixed(4)})`;
-                    mark.style.width = `calc((100% - 14px) * ${(widthPct / 100).toFixed(4)})`;
+                    mark.style.left = `calc(8px + (100% - 16px) * ${(leftPct / 100).toFixed(4)})`;
+                    mark.style.width = `calc((100% - 16px) * ${(widthPct / 100).toFixed(4)})`;
                     dom.sliderWithTicks.appendChild(mark);
                 }
             }
@@ -6332,8 +6332,8 @@
         const widthPct = Math.max(0.6, Math.min(100 - leftPct, ((endTicks - startTicks) / state.totalMusicalTicks) * 100));
 
         if (dom.loopTrackHighlight) {
-            dom.loopTrackHighlight.style.left = `calc(7px + (100% - 14px) * ${(leftPct / 100).toFixed(4)})`;
-            dom.loopTrackHighlight.style.width = `calc((100% - 14px) * ${(widthPct / 100).toFixed(4)})`;
+            dom.loopTrackHighlight.style.left = `calc(8px + (100% - 16px) * ${(leftPct / 100).toFixed(4)})`;
+            dom.loopTrackHighlight.style.width = `calc((100% - 16px) * ${(widthPct / 100).toFixed(4)})`;
             dom.loopTrackHighlight.hidden = false;
         }
         mobLoops.forEach((m) => {
@@ -13950,21 +13950,53 @@
         // Unified Navigation Slider (Single clean listener set — ZERO duplicates, ZERO freezing!)
         if (dom.navigationSlider) {
             let dragJustEnded = false;
+            const dragKnobEl = document.getElementById('navSliderDragKnob');
 
-            const beginDrag = () => {
-                if (!state.scoreLoaded) return;
+            const updateNavDragKnob = (ticks) => {
+                if (!dragKnobEl || !state.scoreLoaded || state.totalMusicalTicks <= 0) return;
+                const frac = Math.max(0, Math.min(1, ticks / state.totalMusicalTicks));
+                dragKnobEl.style.left = `calc(8px + (100% - 16px) * ${frac.toFixed(5)})`;
+                dragKnobEl.textContent = String(getBarNumberAtTicks(ticks));
+                dragKnobEl.hidden = false;
+            };
+
+            const hideNavDragKnob = () => {
+                if (dragKnobEl) dragKnobEl.hidden = true;
+                if (dom.sliderWithTicks) dom.sliderWithTicks.classList.remove('is-dragging');
+                document.documentElement.classList.remove('is-bar-slider-dragging');
+                document.body.classList.remove('is-bar-slider-dragging');
+            };
+
+            const beginDrag = (e) => {
+                if (!state.scoreLoaded || state.isSliderDragging) return;
+                // Apply cursor-hide & knob state synchronously before any audio/layout work
+                document.documentElement.classList.add('is-bar-slider-dragging');
+                document.body.classList.add('is-bar-slider-dragging');
+                if (dom.sliderWithTicks) dom.sliderWithTicks.classList.add('is-dragging');
+                if (dom.sliderHoverTooltip) dom.sliderHoverTooltip.hidden = true;
+
                 dragJustEnded = false;
                 state.isSliderDragging = true;
                 state.wasPlayingBeforeDrag = state.isPlaying;
                 if (state.isPlaying) {
                     pausePlayback(false);
                 }
+
+                let initialTicks = parseFloat(dom.navigationSlider.value) || 0;
+                if (e && typeof e.clientX === 'number' && state.totalMusicalTicks > 0) {
+                    const rect = dom.navigationSlider.getBoundingClientRect();
+                    const usableW = Math.max(1, rect.width - 16);
+                    const relX = Math.max(0, Math.min(usableW, e.clientX - rect.left - 8));
+                    initialTicks = (relX / usableW) * state.totalMusicalTicks;
+                }
+                updateNavDragKnob(initialTicks);
             };
 
             const endDrag = () => {
                 if (!state.isSliderDragging) return;
                 state.isSliderDragging = false;
                 dragJustEnded = true;
+                hideNavDragKnob();
                 window.setTimeout(() => { dragJustEnded = false; }, 0);
 
                 const targetTicks = parseFloat(dom.navigationSlider.value) || 0;
@@ -13986,6 +14018,10 @@
                 if (dom.currentTimeDisplay) {
                     dom.currentTimeDisplay.textContent = formatBarReadout(targetTicks);
                 }
+                if (state.isSliderDragging) {
+                    if (dom.sliderHoverTooltip) dom.sliderHoverTooltip.hidden = true;
+                    updateNavDragKnob(targetTicks);
+                }
                 // Move cursor cleanly on drag without audio glitches
                 const targetStep = getStepIndexAtTicks(targetTicks);
                 moveCursorToStep(targetStep);
@@ -14005,18 +14041,28 @@
             window.addEventListener('pointerup', () => {
                 if (state.isSliderDragging) endDrag();
             });
+            window.addEventListener('pointercancel', () => {
+                if (state.isSliderDragging) endDrag();
+            });
+            window.addEventListener('blur', () => {
+                if (state.isSliderDragging) endDrag();
+            });
 
-            // Hover Bar Preview Tooltip
+            // Hover Bar Preview Tooltip (only when hovering, never while dragging!)
             if (dom.sliderWithTicks && dom.sliderHoverTooltip) {
                 dom.navigationSlider.addEventListener('mousemove', (e) => {
+                    if (state.isSliderDragging) {
+                        dom.sliderHoverTooltip.hidden = true;
+                        return;
+                    }
                     if (!state.scoreLoaded || !state.barData.length || state.totalMusicalTicks <= 0) return;
                     const rect = dom.navigationSlider.getBoundingClientRect();
-                    const usableW = Math.max(1, rect.width - 14);
-                    const relX = Math.max(0, Math.min(usableW, e.clientX - rect.left - 7));
+                    const usableW = Math.max(1, rect.width - 16);
+                    const relX = Math.max(0, Math.min(usableW, e.clientX - rect.left - 8));
                     const frac = relX / usableW;
                     const hoverTicks = frac * state.totalMusicalTicks;
                     dom.sliderHoverTooltip.textContent = formatBarReadout(hoverTicks);
-                    dom.sliderHoverTooltip.style.left = `${7 + relX}px`;
+                    dom.sliderHoverTooltip.style.left = `${8 + relX}px`;
                     dom.sliderHoverTooltip.hidden = false;
                 });
 

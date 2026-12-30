@@ -5,7 +5,10 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>PYP — Prepare Your Part</title>
-    <link rel="stylesheet" href="style.css?v=20261230m">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="style.css?v=20261230r">
 
     <script src="https://cdn.jsdelivr.net/npm/tone@15.1.22/build/Tone.min.js" defer></script>
     <script src="https://cdn.jsdelivr.net/npm/opensheetmusicdisplay@latest/build/opensheetmusicdisplay.min.js" defer></script>
@@ -526,6 +529,7 @@
                 <div id="sliderHoverTooltip" class="slider-hover-tooltip" hidden>Bar 1</div>
                 <input type="range" min="0" max="100" step="1" value="0" class="navigation-slider" id="navigationSlider"
                     aria-label="Navigate score by bar" disabled>
+                <div id="navSliderDragKnob" class="nav-slider-drag-knob" hidden aria-hidden="true">1</div>
             </div>
             <span id="totalTimeDisplay" class="bar-badge total-bar-badge" title="Total Bars">Bar 1</span>
         </div>
@@ -1103,9 +1107,9 @@
     <!-- Toast Notifications -->
     <div class="toast-container" id="toastContainer" aria-live="polite"></div>
 
-    <script src="Scores/scores-manifest.js?v=20261230m" defer></script>
-    <script src="ux_script.js?v=20261230m" defer></script>
-    <script src="pyp-script.js?v=20261230m" defer></script>
+    <script src="Scores/scores-manifest.js?v=20261230r" defer></script>
+    <script src="ux_script.js?v=20261230r" defer></script>
+    <script src="pyp-script.js?v=20261230r" defer></script>
 </body>
 
 </html>
