@@ -6804,7 +6804,40 @@
     function isMobileBrowserDevice() {
         const ua = navigator.userAgent || '';
         const isTouchMac = navigator.maxTouchPoints > 1 && /Macintosh|MacIntel/i.test(ua || navigator.platform || '');
-        return /Android|iPhone|iPad|iPod|Mobile|Opera Mini|IEMobile/i.test(ua) || isTouchMac;
+        const isCoarseMobileViewport = Boolean(
+            typeof window.matchMedia === 'function' &&
+            window.matchMedia('(pointer: coarse)').matches &&
+            Math.min(window.innerWidth, window.innerHeight) <= 960
+        );
+        return /Android|iPhone|iPad|iPod|Mobile|Opera Mini|IEMobile|DuckDuckGo/i.test(ua) || isTouchMac || isCoarseMobileViewport;
+    }
+
+    function configureFileInputsForPlatform() {
+        const mobile = isMobileBrowserDevice();
+        if (dom.fileInput) {
+            if (mobile) {
+                // On mobile (Android/iOS/DuckDuckGo), omitting accept & multiple lets users single-tap
+                // ANY .xml/.musicxml/.mxl/.mid file immediately without greyed-out extensions or stuck multi-select.
+                dom.fileInput.removeAttribute('accept');
+                dom.fileInput.removeAttribute('multiple');
+            } else {
+                dom.fileInput.setAttribute('accept', '.xml,.musicxml,.mxl,.mid,.midi');
+                dom.fileInput.setAttribute('multiple', '');
+            }
+        }
+        if (dom.mobileMultiFileInput) {
+            // Never set custom extensions in accept on mobile multi-file input; JS filters supported score files cleanly
+            dom.mobileMultiFileInput.removeAttribute('accept');
+            dom.mobileMultiFileInput.setAttribute('multiple', '');
+        }
+    }
+
+    function triggerSingleFilePicker(e) {
+        if (e) e.stopPropagation();
+        configureFileInputsForPlatform();
+        if (!dom.fileInput) return;
+        dom.fileInput.value = '';
+        dom.fileInput.click();
     }
 
     function buildTickToSecondsConverterForScore(scoreData) {
@@ -10951,49 +10984,6 @@
             setFolderUploadButtonsDisabled(false);
             hideFolderImportProgress();
         }
-    }
-
-    // ===========================================
-    // 'SCORES' FOLDER & SUBFOLDER CATALOG & LOADER
-    // ===========================================
-
-    const DEFAULT_SCORES_FOLDER_FILES = [];
-
-    const KNOWN_SCORE_SUBFOLDERS = [];
-
-    function extractFolderFromRelPath(relPath) {
-        const normalized = String(relPath || '').replace(/\\/g, '/').replace(/^Scores\//i, '');
-        const lastSlash = normalized.lastIndexOf('/');
-        return lastSlash > 0 ? normalized.slice(0, lastSlash) : '';
-    }
-
-    function encodeScoreRelativePath(relPath) {
-        const normalized = String(relPath || '').replace(/\\/g, '/').replace(/^Scores\//i, '');
-        return normalized
-            .split('/')
-            .filter(Boolean)
-            .map((seg) => encodeURIComponent(seg))
-            .join('/');
-    }
-
-    function formatScoreFileLabel(fileName) {
-        const base = String(fileName || '')
-            .replace(/^.*[\\/]/, '')
-            .replace(/\.(mxl|musicxml|xml|midi|mid)$/i, '');
-        const words = base.split(/[_\s-]+/).filter(Boolean);
-        return words
-            .map((w) => {
-                if (/^bwv\d+$/i.test(w)) return w.toUpperCase();
-                if (/^\d+$/.test(w)) return w;
-                return w.charAt(0).toUpperCase() + w.slice(1);
-            })
-            .join(' ');
-    }
-
-    function getScoresFolderEntries() {
-        const entriesByFile = new Map();
-
-        const registerEntry = (rawFileName, item = {}) => {
             const relFileName = String(rawFileName || '').replace(/\\/g, '/').replace(/^Scores\//i, '');
             if (!relFileName) return;
             const folder = item.folder !== undefined ? item.folder : extractFolderFromRelPath(relFileName);
@@ -12204,24 +12194,35 @@
 
     function triggerFolderPicker(e) {
         if (e) e.stopPropagation();
-        // Mobile browsers (Android/iOS) expose `webkitdirectory` on <input>, but their native file pickers
+        configureFileInputsForPlatform();
+        // Mobile browsers (Android/iOS/DuckDuckGo) expose `webkitdirectory` on <input>, but their native file pickers
         // do not offer a "Use this folder" button and block multi-select when `webkitdirectory` is set.
-        // Use a dedicated multi-file picker on mobile so users can open a folder and Select All files cleanly.
+        // Launch the unfiltered multi-file picker synchronously first inside the user gesture, then show the tip toast.
         if (isMobileBrowserDevice()) {
             if (dom.mobileMultiFileInput) {
-                toast('Open your folder, long-press a file, then tap "Select all" to import the whole folder.', 'info', 4800);
+                dom.mobileMultiFileInput.value = '';
                 dom.mobileMultiFileInput.click();
+                window.setTimeout(() => {
+                    toast('Open your folder, select your score files (or Select All), then tap Open/Select.', 'info', 4800);
+                }, 150);
                 return;
             }
         }
         if (dom.folderInput && 'webkitdirectory' in dom.folderInput) {
+            dom.folderInput.value = '';
             dom.folderInput.click();
         } else if (dom.mobileMultiFileInput) {
-            toast('Your browser does not support folder selection directly — select multiple score files instead.', 'info', 4000);
+            dom.mobileMultiFileInput.value = '';
             dom.mobileMultiFileInput.click();
+            window.setTimeout(() => {
+                toast('Your browser does not support folder selection directly — select multiple score files instead.', 'info', 4000);
+            }, 150);
         } else if (dom.fileInput) {
-            toast('Your browser does not support folder selection directly — pick multiple score files instead.', 'info', 4000);
+            dom.fileInput.value = '';
             dom.fileInput.click();
+            window.setTimeout(() => {
+                toast('Your browser does not support folder selection directly — pick score files instead.', 'info', 4000);
+            }, 150);
         }
     }
 
@@ -12237,10 +12238,7 @@
             });
         }
         if (welcomeOpenBtn) {
-            welcomeOpenBtn.addEventListener('click', (e) => {
-                e.stopPropagation();
-                if (dom.fileInput) dom.fileInput.click();
-            });
+            welcomeOpenBtn.addEventListener('click', triggerSingleFilePicker);
         }
         if (welcomeFolderBtn) {
             welcomeFolderBtn.addEventListener('click', triggerFolderPicker);
@@ -12321,6 +12319,7 @@
         if (dom.zoomResetBtn) dom.zoomResetBtn.textContent = '100%';
         if (dom.fileInput) dom.fileInput.value = '';
         if (dom.folderInput) dom.folderInput.value = '';
+        if (dom.mobileMultiFileInput) dom.mobileMultiFileInput.value = '';
 
         if (dom.scoreDisplayArea) {
             dom.scoreDisplayArea.classList.remove('score-loaded');
@@ -12366,11 +12365,8 @@
         }
 
         // File & Folder Open buttons
-        const triggerOpen = (e) => {
-            if (e) e.stopPropagation();
-            if (dom.fileInput) dom.fileInput.click();
-        };
-        if (dom.loadScoreButton) dom.loadScoreButton.addEventListener('click', triggerOpen);
+        configureFileInputsForPlatform();
+        if (dom.loadScoreButton) dom.loadScoreButton.addEventListener('click', triggerSingleFilePicker);
         if (dom.loadFolderButton) dom.loadFolderButton.addEventListener('click', triggerFolderPicker);
 
         if (dom.fileInput) {
@@ -13741,7 +13737,7 @@
         // Top Bar & Full Screen Encouragement Banner
         bindClick('mobileHomeBtn', () => resetAppToHome());
         bindClick('mobileHeaderFsBtn', () => enterMobileFullScreen());
-        bindClick('mobileHeaderOpenBtn', () => { if (dom.fileInput) dom.fileInput.click(); });
+        bindClick('mobileHeaderOpenBtn', triggerSingleFilePicker);
         bindClick('mobileBannerGoFsBtn', () => enterMobileFullScreen());
         bindClick('mobileBannerDismissBtn', () => {
             state.mobileFsBannerDismissed = true;
@@ -13875,13 +13871,13 @@
             if (state.viewportFullscreen) exitMobileFullScreen();
             else enterMobileFullScreen();
         });
-        bindClick('mobOpenFileBtn', () => {
-            closeMobileSheets();
-            if (dom.fileInput) dom.fileInput.click();
+        bindClick('mobOpenFileBtn', (e) => {
+            triggerSingleFilePicker(e);
+            window.setTimeout(() => closeMobileSheets(), 120);
         });
-        bindClick('mobOpenFolderBtn', () => {
-            closeMobileSheets();
-            triggerFolderPicker();
+        bindClick('mobOpenFolderBtn', (e) => {
+            triggerFolderPicker(e);
+            window.setTimeout(() => closeMobileSheets(), 120);
         });
         bindClick('mobBatchMp3Btn', () => {
             closeMobileSheets();

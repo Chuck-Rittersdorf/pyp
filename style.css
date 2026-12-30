@@ -3626,6 +3626,18 @@ kbd {
    FOCUSED "MY PART" SHEET & LANDSCAPE SUPPORT
    =========================================== */
 
+/* Accessible off-screen file inputs (never display:none so Android/iOS/DuckDuckGo reliably fire change) */
+.sr-only-file-input {
+    position: fixed;
+    left: -9999px;
+    top: 0;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+    overflow: hidden;
+    pointer-events: none;
+}
+
 /* Hidden on desktop viewports (>768px and tall enough) */
 .mobile-top-bar,
 .mobile-fs-banner,

@@ -13,6 +13,12 @@
 </head>
 
 <body>
+    <!-- Global File & Folder Inputs (placed directly under <body>, outside any display:none container,
+         and without mobile-breaking accept/hidden attributes so Android & iOS pickers never disable .musicxml/.mxl files) -->
+    <input type="file" id="fileInput" class="sr-only-file-input" aria-hidden="true" tabindex="-1">
+    <input type="file" id="folderInput" class="sr-only-file-input" webkitdirectory directory multiple aria-hidden="true" tabindex="-1">
+    <input type="file" id="mobileMultiFileInput" class="sr-only-file-input" multiple aria-hidden="true" tabindex="-1">
+
     <!-- Top MuseScore-Style Toolbar -->
     <header class="top-toolbar" id="topToolbar">
         <div class="toolbar-group toolbar-left">
@@ -30,7 +36,6 @@
                 </svg>
                 <span class="btn-label">Open</span>
             </button>
-            <input type="file" id="fileInput" accept=".xml,.musicxml,.mxl,.mid,.midi" multiple hidden>
 
             <button class="tool-btn tool-btn-folder" id="loadFolderButton" title="Upload a folder of scores as a local playlist (saved in your browser)">
                 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -40,8 +45,6 @@
                 </svg>
                 <span class="btn-label">Folder</span>
             </button>
-            <input type="file" id="folderInput" webkitdirectory directory multiple hidden>
-            <input type="file" id="mobileMultiFileInput" accept=".xml,.musicxml,.mxl,.mid,.midi" multiple hidden>
 
             <button class="tool-btn tool-btn-batch-mp3" id="batchMp3ExportBtn" title="Generate and download MP3 files for all currently loaded scores" disabled>
                 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
