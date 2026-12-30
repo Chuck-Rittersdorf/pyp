@@ -18,7 +18,7 @@
         DEFAULT_PART_VOLUME: 80,
         HIGHLIGHT_MAIN_VOLUME: 100,
         HIGHLIGHT_OTHER_VOLUME: 60,
-        HIGHLIGHT_KEYBOARD_VOLUME: 50,
+        HIGHLIGHT_KEYBOARD_VOLUME: 60,
         MIN_TEMPO_PERCENT: 25,
         MAX_TEMPO_PERCENT: 200,
         BASE_OSMD_ZOOM: 0.70, // 100% UI zoom corresponds to what was previously 70% OSMD zoom
@@ -1243,10 +1243,12 @@
                 if (!settled) {
                     settled = true;
                     console.warn(`[PYP] Sample load timed out for ${patchId}; using synth fallback.`);
-                    state.instrumentFailed[patchId] = true;
+                    if (state.audioInitialized) {
+                        state.instrumentFailed[patchId] = true;
+                    }
                     resolve(null);
                 }
-            }, 14000);
+            }, 24000);
 
             const buffers = new Tone.ToneAudioBuffers({
                 urls: liveUrls,
@@ -1255,6 +1257,7 @@
                     if (!settled) {
                         settled = true;
                         window.clearTimeout(timeoutId);
+                        state.instrumentFailed[patchId] = false;
                         state.instrumentBuffers[patchId] = buffers;
                         resolve(buffers);
                     }
@@ -1264,7 +1267,9 @@
                         settled = true;
                         window.clearTimeout(timeoutId);
                         console.warn(`[PYP] Failed to load samples for ${patchId}; using synth fallback.`, err);
-                        state.instrumentFailed[patchId] = true;
+                        if (state.audioInitialized) {
+                            state.instrumentFailed[patchId] = true;
+                        }
                         resolve(null);
                     }
                 },
@@ -1429,12 +1434,10 @@
      * before any Play gesture!). Never tears down/disposes active instruments mid-playback so ongoing
      * phrases never pop or hitch on mobile.
      */
-    function preloadRequiredInstrumentBuffers() {
+    function preloadSampledPatches(patchIds) {
         initMobilePlaybackAudioContextOnce();
-        const partList = Object.values(state.parts);
-        const uniquePatches = partList.length > 0
-            ? [...new Set(partList.map((p) => p.patchId || 'piano'))]
-            : ['piano'];
+        const uniquePatches = [...new Set(patchIds.filter((pid) => Boolean(INSTRUMENT_CATALOG[pid]?.urls)))];
+        if (!uniquePatches.length) return Promise.resolve([]);
 
         const tasks = uniquePatches.map((pid) =>
             loadInstrumentBuffersOnce(pid).then((bufs) => {
@@ -1459,6 +1462,25 @@
             })
         );
         return Promise.all(tasks);
+    }
+
+    /**
+     * Preloads ALL multi-sampled instruments (Grand Piano & Harpsichord) right when the website loads
+     * so scores start playing with zero sample-download waiting time.
+     */
+    function preloadAllSampledInstruments() {
+        const sampledIds = Object.values(INSTRUMENT_CATALOG)
+            .filter((def) => Boolean(def && def.urls))
+            .map((def) => def.id);
+        return preloadSampledPatches(sampledIds);
+    }
+
+    function preloadRequiredInstrumentBuffers() {
+        const partList = Object.values(state.parts);
+        const uniquePatches = partList.length > 0
+            ? [...new Set(partList.map((p) => p.patchId || 'piano'))]
+            : ['piano', 'harpsichord'];
+        return preloadSampledPatches(uniquePatches);
     }
 
     async function loadAndBuildAllPartInstruments() {
@@ -1491,9 +1513,6 @@
         }
 
         renderPartMixerUI();
-        if (announce) {
-            toast(`${part.name}: ${def.label}`);
-        }
     }
 
     function releaseAllInstruments() {
@@ -3802,15 +3821,7 @@
             startPlayback();
         }
 
-        if (announce) {
-            if (state.repeatsEnabled) {
-                const writtenCount = getWrittenBarCount();
-                const playedCount = state.barData.length;
-                toast(`Repeats ON (${state.repeatPlayCount}× — ${playedCount} playback bars from ${writtenCount} written bars)`, 'info', 2800);
-            } else {
-                toast('Repeats OFF (playing straight through)', 'info', 2200);
-            }
-        }
+
     }
 
     /**
@@ -5153,20 +5164,17 @@
         updateTempoReadoutUI();
     }
 
-    function randomizeTempoWithin10Percent({ showToast = true } = {}) {
-        const minPct = 90;
-        const maxPct = 110;
+    function randomizeTempoWithin10Percent({ showToast = false } = {}) {
+        const minPct = 95;
+        const maxPct = 105;
         const candidates = [];
         for (let p = minPct; p <= maxPct; p++) {
             if (p !== 100 && p !== state.tempoPercent) {
                 candidates.push(p);
             }
         }
-        const randomPct = candidates[Math.floor(Math.random() * candidates.length)] ?? 95;
+        const randomPct = candidates[Math.floor(Math.random() * candidates.length)] ?? 98;
         applyTempoPercent(randomPct);
-        if (showToast) {
-            toast(`Random tempo: ${randomPct}% (${Math.round(getEffectiveBpm())} BPM)`);
-        }
         return randomPct;
     }
 
@@ -5431,9 +5439,6 @@
         clearLoopNoteAnchorHighlights();
         cancelLoopPickMode();
         syncLoopInputsUI();
-        if (showToast) {
-            toast('Loop OFF');
-        }
     }
 
     // ===========================================
@@ -6703,9 +6708,6 @@
             seekToTicks(jumpTicks, { snapScroll: false, keepPlaying: false, keepViewport: true });
         }
         updateActiveMultiRestSkipVisibility(true);
-        if (toastMessage) {
-            toast(toastMessage);
-        }
     }
 
     /**
@@ -7138,9 +7140,7 @@
         refreshActiveNoteHighlightColors();
         applyAllPartGains(false);
         syncMobileUI();
-        if (willHighlight) {
-            toast(`Selected & centered ${part.name} (${CONFIG.HIGHLIGHT_MAIN_VOLUME}% volume, other parts ${CONFIG.HIGHLIGHT_OTHER_VOLUME}%, keyboard ${CONFIG.HIGHLIGHT_KEYBOARD_VOLUME}%)`);
-        }
+
     }
 
     // ===========================================
@@ -7876,7 +7876,7 @@
             } else if (p.id === targetPartId) {
                 volPct = CONFIG.HIGHLIGHT_MAIN_VOLUME; // 100%
             } else {
-                volPct = isKb ? CONFIG.HIGHLIGHT_KEYBOARD_VOLUME : CONFIG.HIGHLIGHT_OTHER_VOLUME; // 50% or 60%
+                volPct = isKb ? CONFIG.HIGHLIGHT_KEYBOARD_VOLUME : CONFIG.HIGHLIGHT_OTHER_VOLUME; // 60%
             }
 
             const partGain = offlineCtx.createGain();
@@ -9278,7 +9278,6 @@
                 if (willCenter && part.hidden) {
                     part.hidden = false;
                     renderPartMixerUI();
-                    toast(`Centered & showing ${part.name} staff`);
                     if (state.pendingVisibilityRaf) {
                         cancelAnimationFrame(state.pendingVisibilityRaf);
                     }
@@ -9291,9 +9290,7 @@
                 renderPartMixerUI();
                 updateCenteredStaffBands(true);
                 renderMultiRestSkipPointers();
-                if (willCenter) {
-                    toast(`Centered ${part.name} staff vertically`);
-                }
+
             });
 
             const visibilityBtn = document.createElement('button');
@@ -9317,7 +9314,6 @@
                     part.centered = false;
                 }
                 renderPartMixerUI();
-                toast(part.hidden ? `Hidden ${part.name} staff` : `Showing ${part.name} staff`);
                 if (state.pendingVisibilityRaf) {
                     cancelAnimationFrame(state.pendingVisibilityRaf);
                 }
@@ -10603,13 +10599,7 @@
                 });
             }
 
-            const numParts = Object.keys(state.parts).length;
-            const numBars = getWrittenBarCount();
-            const summaryInstruments = [...new Set(
-                Object.values(state.parts).map((p) => INSTRUMENT_CATALOG[p.patchId]?.label || 'Piano')
-            )].slice(0, 3).join(', ');
-            const repeatHint = state.scoreHasRepeats ? ' · Repeats available' : '';
-            toast(`Loaded "${state.scoreTitle}" (${numParts} parts, ${numBars} bars — ${summaryInstruments}, Tempo ${state.tempoPercent}%${repeatHint})`, 'success', 3400);
+
         } catch (err) {
             console.error('[PYP] Error loading score:', err);
             state.osmd = null;
@@ -12636,7 +12626,6 @@
             state.loopCustomEndTicks = null;
             clearLoopNoteAnchorHighlights();
             syncLoopInputsUI();
-            toast('Loop OFF');
         }
 
         if (state.isPlaying) {
@@ -13544,7 +13533,6 @@
                         state.loopStartBar = currBarNum;
                         state.loopEndBar = Math.min(maxWritten, currBarNum + 3);
                     }
-                    toast(`Loop enabled: Bars ${state.loopStartBar}–${state.loopEndBar}`);
                 } else {
                     if (state.melismaTrainerEnabled) {
                         toggleMelismaTrainer(false);
@@ -13702,7 +13690,6 @@
                 dom.metronomeToggleButton.classList.toggle('active', state.metronomeEnabled);
                 dom.metronomeToggleButton.setAttribute('aria-pressed', String(state.metronomeEnabled));
                 syncMobileUI();
-                toast(state.metronomeEnabled ? 'Metronome ON' : 'Metronome OFF');
             });
         }
 
@@ -13715,17 +13702,7 @@
                 dom.autoSkipRestsToggleButton.setAttribute('aria-pressed', String(state.autoSkipRestsEnabled));
                 updateActiveMultiRestSkipVisibility(true);
                 syncMobileUI();
-                if (state.autoSkipRestsEnabled) {
-                    const hlParts = Object.values(state.parts).filter((p) => p && p.highlighted && !p.hidden);
-                    if (hlParts.length > 0) {
-                        const names = hlParts.map((p) => p.name).join(', ');
-                        toast(`Auto-skip empty bars ON (${names} — keeps 1-bar count-in)`);
-                    } else {
-                        toast('Auto-skip empty bars ON — highlight a part (H) to activate');
-                    }
-                } else {
-                    toast('Auto-skip empty bars OFF');
-                }
+
             });
         }
 
@@ -13806,7 +13783,6 @@
             if (dom.a440Button) dom.a440Button.classList.toggle('active', hz === CONFIG.DEFAULT_PITCH_HZ);
             if (dom.a415Button) dom.a415Button.classList.toggle('active', hz === CONFIG.BAROQUE_PITCH_HZ);
             syncMobileUI();
-            toast(`Concert pitch set to A = ${hz} Hz`);
         };
 
         if (dom.a440Button) dom.a440Button.addEventListener('click', () => setConcertPitch(CONFIG.DEFAULT_PITCH_HZ));
@@ -14394,7 +14370,6 @@
             });
             dom.tempoSlider.addEventListener('dblclick', () => {
                 applyTempoPercent(CONFIG.DEFAULT_TEMPO_PERCENT);
-                toast('Tempo reset to 100%');
             });
         }
         if (dom.tempoDownBtn) dom.tempoDownBtn.addEventListener('click', () => applyTempoPercent(state.tempoPercent - 5));
@@ -14427,8 +14402,7 @@
                 if (state.audioInitialized && Object.keys(state.parts).length > 0) {
                     await loadAndBuildAllPartInstruments();
                 }
-                const label = dom.soundSelect.options[dom.soundSelect.selectedIndex]?.textContent || chosen;
-                toast(`Instruments: ${label}`);
+
             });
         }
 
@@ -14491,7 +14465,6 @@
                 } else {
                     applyAllPartGains(false);
                 }
-                toast('Part mixer & instruments reset to score defaults');
             });
         }
 
@@ -15123,6 +15096,12 @@
         updateTempoReadoutUI();
         setScoreControlsEnabled(false);
         bindEvents();
+
+        // Immediately begin preloading Grand Piano & Harpsichord samples in the background on page load
+        // so there is zero waiting time when Play is pressed after loading a score.
+        window.setTimeout(() => {
+            preloadAllSampledInstruments();
+        }, 80);
 
         // Expose lightweight debug handle for diagnostics
         window.__PYP_STATE__ = state;
