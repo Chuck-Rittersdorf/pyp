@@ -4682,26 +4682,34 @@
             updateTempoReadoutUI();
         }
 
-        // 4. Advance high-res floating-point ticks phase-locked to latency-compensated audibleTicks
-        // Uses a rate-clamped low-pass PLL so AudioContext buffer-quantum steps never cause micro-stutter
-        // on wide 32nd/64th-note or written-out trill bars
-        const liveBpm = getEffectiveBpm();
-        const ppq = state.ticksPerWhole / 4;
-        const ticksPerSec = (liveBpm / 60) * ppq;
-        const nominalDelta = dt * ticksPerSec;
-        const nextNominalTicks = state.smoothTicks + nominalDelta;
-
-        const drift = audibleTicks - nextNominalTicks;
-        if (Math.abs(drift) > ppq * 0.55) {
-            state.smoothTicks = audibleTicks;
+        // 4. Advance high-res floating-point ticks phase-locked to latency-compensated audibleTicks.
+        // Hold smoothTicks rock-steady at playbackStartTicks while the first audio buffer clears
+        // mobile lookAhead + hardware output latency, preventing any premature creep & snap-back!
+        const floorTick = state.playbackStartTicks ?? 0;
+        if (audibleTicks <= floorTick + 0.001) {
+            state.smoothTicks = floorTick;
             state.smoothedTickDrift = 0;
         } else {
-            state.smoothedTickDrift = (state.smoothedTickDrift || 0) * 0.85 + drift * 0.15;
-            const maxRateAdjust = nominalDelta * 0.12;
-            const rateCorrection = Math.max(-maxRateAdjust, Math.min(maxRateAdjust, state.smoothedTickDrift * dt * 4.5));
-            state.smoothTicks = nextNominalTicks + rateCorrection;
+            // Uses a rate-clamped low-pass PLL so AudioContext buffer-quantum steps never cause micro-stutter
+            // on wide 32nd/64th-note or written-out trill bars
+            const liveBpm = getEffectiveBpm();
+            const ppq = state.ticksPerWhole / 4;
+            const ticksPerSec = (liveBpm / 60) * ppq;
+            const nominalDelta = dt * ticksPerSec;
+            const nextNominalTicks = state.smoothTicks + nominalDelta;
+
+            const drift = audibleTicks - nextNominalTicks;
+            if (Math.abs(drift) > ppq * 0.55) {
+                state.smoothTicks = audibleTicks;
+                state.smoothedTickDrift = 0;
+            } else {
+                state.smoothedTickDrift = (state.smoothedTickDrift || 0) * 0.85 + drift * 0.15;
+                const maxRateAdjust = nominalDelta * 0.12;
+                const rateCorrection = Math.max(-maxRateAdjust, Math.min(maxRateAdjust, state.smoothedTickDrift * dt * 4.5));
+                state.smoothTicks = nextNominalTicks + rateCorrection;
+            }
+            state.smoothTicks = Math.max(floorTick, Math.min(state.totalMusicalTicks, state.smoothTicks));
         }
-        state.smoothTicks = Math.max(state.playbackStartTicks ?? 0, Math.min(state.totalMusicalTicks, state.smoothTicks));
 
         // 5. Advance OSMD step & note highlight on exact audible beat boundaries
         const targetStep = getStepIndexAtTicks(audibleTicks);
@@ -4866,8 +4874,10 @@
     function pausePlayback(updateUI = true) {
         if (!state.isPlaying) return;
 
-        state.currentTicks = Math.max(0, Math.min(state.totalMusicalTicks, getToneTransport().ticks));
-        state.smoothTicks = state.currentTicks;
+        // Preserve exact latency-compensated audible cursor position so Pause -> Play resumes seamlessly with zero jump
+        const pausedAudibleTicks = Math.max(0, Math.min(state.totalMusicalTicks, getAudibleTransportTicks()));
+        state.currentTicks = pausedAudibleTicks;
+        state.smoothTicks = pausedAudibleTicks;
         state.isPlaying = false;
 
         if (state.rafId) {
