@@ -145,12 +145,12 @@
             label: 'Grand Piano',
             urls: SALAMANDER_PIANO_URLS,
             mobileUrls: SALAMANDER_PIANO_URLS_MOBILE,
-            release: 0.85,
-            mobileRelease: 0.30,
+            release: 0.13,
+            mobileRelease: 0.13,
             attack: 0.005,
-            mobileAttack: 0.010,
+            mobileAttack: 0.005,
             volumeDb: -1,
-            durationFactor: 0.95,
+            durationFactor: 0.94,
             synthFamily: 'piano',
         },
         'harpsichord': {
@@ -158,22 +158,22 @@
             label: 'Harpsichord',
             urls: VCSL_HARPSICHORD_URLS,
             mobileUrls: VCSL_HARPSICHORD_URLS_MOBILE,
-            release: 0.35,
-            mobileRelease: 0.18,
+            release: 0.10,
+            mobileRelease: 0.10,
             attack: 0.004,
-            mobileAttack: 0.009,
+            mobileAttack: 0.004,
             volumeDb: -3,
-            durationFactor: 0.94,
+            durationFactor: 0.92,
             synthFamily: 'harpsichord',
         },
         'wave': {
             id: 'wave',
             label: 'Smooth Wave',
             urls: null, // Pure, warm harmonic wave with clear pitch center & clean headroom on mobile speakers
-            release: 0.16,
-            attack: 0.024,
+            release: 0.09,
+            attack: 0.020,
             volumeDb: -12,
-            durationFactor: 0.98,
+            durationFactor: 0.95,
             filter: { type: 'lowpass', frequency: 1900, Q: 0.5 },
             synthFamily: 'wave',
         },
@@ -1370,14 +1370,15 @@
             let releaseEnd = startTime + maxSampleSec;
 
             if (autoRelease) {
-                holdEnd = Math.max(startTime + attackSec + 0.015, startTime + Math.max(0.04, durationSec || 0.25));
+                holdEnd = Math.max(startTime + attackSec + 0.008, startTime + Math.max(0.035, durationSec || 0.25));
                 releaseEnd = Math.min(startTime + maxSampleSec, holdEnd + releaseSec);
-                const actualHoldEnd = Math.max(startTime + attackSec + 0.01, Math.min(holdEnd, releaseEnd - 0.02));
-                const actualRelDur = Math.max(0.02, releaseEnd - actualHoldEnd);
+                const actualHoldEnd = Math.max(startTime + attackSec + 0.008, Math.min(holdEnd, releaseEnd - 0.015));
+                const actualRelDur = Math.max(0.015, releaseEnd - actualHoldEnd);
+                // Crisp felt-damper decay: silences cleanly right at note end / rests without smearing into next notes
                 env.gain.setValueAtTime(peakGain, actualHoldEnd);
-                env.gain.setTargetAtTime(0.0001, actualHoldEnd, actualRelDur / 3.6);
+                env.gain.setTargetAtTime(0.0001, actualHoldEnd, actualRelDur / 5.0);
                 src.start(startTime);
-                src.stop(releaseEnd + 0.03);
+                src.stop(releaseEnd + 0.02);
             } else {
                 src.start(startTime);
                 src.stop(startTime + maxSampleSec + 0.02);
@@ -1408,17 +1409,26 @@
             return voice;
         };
 
-        const fadeOutVoice = (voice, time, fadeSec) => {
+        const fadeOutVoice = (voice, time, fadeSec, immediate = false) => {
             if (!voice || voice.stopped) return;
             voice.stopped = true;
             voice.released = true;
             ownVoices.delete(voice);
             try {
                 const now = rawCtx.currentTime;
-                const t = Math.max(now, (typeof time === 'number' && Number.isFinite(time)) ? time : now);
+                if (immediate && voice.startTime > now + 0.002) {
+                    // Cancel future lookAhead-scheduled note before it ever sounds
+                    voice.env.gain.cancelScheduledValues(0);
+                    voice.env.gain.setValueAtTime(0.0001, now);
+                    voice.src.stop(now);
+                    return;
+                }
+                const t = immediate
+                    ? now
+                    : Math.max(now, (typeof time === 'number' && Number.isFinite(time)) ? time : now);
                 const dur = Math.max(0.008, fadeSec || 0.020);
                 voice.env.gain.cancelScheduledValues(t);
-                voice.env.gain.setTargetAtTime(0.0001, t, dur / 3.5);
+                voice.env.gain.setTargetAtTime(0.0001, t, dur / 4.0);
                 voice.src.stop(t + dur + 0.015);
             } catch (_) { /* ignore */ }
         };
@@ -1444,7 +1454,7 @@
             releaseAll(time, fadeOverrideSec) {
                 const fade = typeof fadeOverrideSec === 'number' ? fadeOverrideSec : 0.020;
                 for (const v of Array.from(ownVoices)) {
-                    fadeOutVoice(v, time, fade);
+                    fadeOutVoice(v, time, fade, true);
                 }
                 ownVoices.clear();
             },
@@ -1560,10 +1570,10 @@
                         partials: [1, 0.32, 0.10, 0.03],
                     },
                     envelope: {
-                        attack: 0.024,
-                        decay: 0.1,
+                        attack: 0.020,
+                        decay: 0.08,
                         sustain: 0.82,
-                        release: 0.16,
+                        release: 0.09,
                     },
                     volume: -12,
                 }).connect(destinationNode);
@@ -1590,7 +1600,7 @@
                 return new Tone.PolySynth(Tone.Synth, {
                     maxPolyphony: 16,
                     oscillator: { type: 'triangle4' },
-                    envelope: { attack: 0.008, decay: 0.45, sustain: 0.25, release: 0.45 },
+                    envelope: { attack: 0.006, decay: 0.35, sustain: 0.45, release: 0.13 },
                     volume: -6,
                 }).connect(destinationNode);
         }
@@ -8274,7 +8284,7 @@
                     const gainScale = chain.patchId === 'harpsichord' ? 0.72 : 0.88;
                     const peakGain = Math.max(0.001, noteVel * gainScale);
                     const attackTime = Math.min(chain.def.attack ?? 0.004, durSec * 0.35);
-                    const releaseTime = wasCutAtSliceEnd ? 0.04 : (chain.patchId === 'harpsichord' ? 0.25 : 0.42);
+                    const releaseTime = wasCutAtSliceEnd ? 0.035 : (chain.def.release ?? (chain.patchId === 'harpsichord' ? 0.10 : 0.13));
                     const attackEnd = startSec + Math.max(0.001, attackTime);
                     const holdEnd = Math.max(attackEnd + 0.002, startSec + durSec);
                     const releaseEnd = Math.min(totalScoreSec - 0.005, holdEnd + releaseTime);
