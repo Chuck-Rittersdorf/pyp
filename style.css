@@ -4499,6 +4499,7 @@ body.is-bar-slider-dragging *,
 .mob-panel-btn-text {
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     gap: 4px;
     min-width: 0;
     overflow: hidden;
@@ -4506,6 +4507,7 @@ body.is-bar-slider-dragging *,
 
 .mob-panel-part-prefix {
     min-width: 0;
+    max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -4518,6 +4520,34 @@ body.is-bar-slider-dragging *,
 .mob-panel-part-suffix {
     flex-shrink: 0;
     white-space: nowrap;
+}
+
+/* On portrait/narrow mobile, stack "<Part Name>" above subtle "Controls" to use button height cleanly with zero truncation */
+@media (max-width: 520px) {
+    .mob-thumb-panel-btn.has-my-part .mob-panel-btn-text,
+    body.viewport-fullscreen .vp-hud-mobile-panel.has-my-part .mob-panel-btn-text {
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 1px;
+        line-height: 1.08;
+    }
+
+    .mob-thumb-panel-btn.has-my-part .mob-panel-part-prefix,
+    body.viewport-fullscreen .vp-hud-mobile-panel.has-my-part .mob-panel-part-prefix {
+        font-size: 13px;
+        font-weight: 800;
+        letter-spacing: -0.01em;
+    }
+
+    .mob-thumb-panel-btn.has-my-part .mob-panel-part-suffix,
+    body.viewport-fullscreen .vp-hud-mobile-panel.has-my-part .mob-panel-part-suffix {
+        font-size: 9.5px;
+        font-weight: 700;
+        letter-spacing: 0.03em;
+        text-transform: uppercase;
+        opacity: 0.78;
+    }
 }
 
 .mob-panel-chevron {
@@ -5500,17 +5530,19 @@ body.is-bar-slider-dragging *,
     .mob-thumb-panel-btn {
         flex: 1 1 0;
         min-width: 0;
-        padding: 0 7px;
+        padding: 0 8px;
         font-size: 12.5px;
         gap: 4px;
     }
 
     .mob-thumb-part-btn {
-        flex: 1.35 1 0;
+        flex: 1 1 0;
+        min-width: 0;
     }
 
     .mob-thumb-ctrl-btn {
-        flex: 0.95 1 0;
+        flex: 0 0 auto;
+        padding: 0 10px;
     }
 
     .mob-thumb-panel-btn.has-my-part {
@@ -5585,12 +5617,20 @@ body.is-bar-slider-dragging *,
     }
 
     body.viewport-fullscreen #viewportFloatingPartBtn {
-        flex: 1.35 1 0;
+        flex: 1 1 0;
+        min-width: 0;
         max-width: none;
+        padding: 0 8px;
     }
 
     body.viewport-fullscreen #viewportFloatingControlsBtn {
-        flex: 0.95 1 0;
+        flex: 0 0 auto;
+        padding: 0 10px;
+    }
+
+    body.viewport-fullscreen #viewportFloatingFsBtn {
+        padding: 0 8px;
+        gap: 4px;
     }
 
     body.viewport-fullscreen .vp-hud-play {
@@ -5621,7 +5661,7 @@ body.is-bar-slider-dragging *,
         display: inline;
     }
 
-    @media (max-width: 410px) {
+    @media (max-width: 520px) {
         .mob-thumb-panel-btn .mob-panel-lead-icon,
         body.viewport-fullscreen .vp-hud-mobile-panel .mob-panel-lead-icon {
             display: none;
@@ -5634,15 +5674,26 @@ body.is-bar-slider-dragging *,
         }
 
         .mob-thumb-icon {
-            width: 35px;
+            width: 34px;
         }
 
-        .mob-thumb-part-btn {
-            flex: 1.5 1 0;
+        .mob-thumb-play {
+            width: 46px;
         }
 
         .mob-thumb-ctrl-btn {
-            flex: 0.88 1 0;
+            padding: 0 9px;
+            gap: 3px;
+        }
+
+        body.viewport-fullscreen .vp-hud-btn {
+            padding: 0 8px;
+            gap: 3px;
+        }
+
+        body.viewport-fullscreen .vp-hud-play {
+            width: 44px;
+            padding: 0;
         }
     }
 
