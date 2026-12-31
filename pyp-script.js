@@ -316,6 +316,8 @@
         centeredStaffBands: [],
         highlightedRestRuns: [],
         audioReadyPromise: null,
+        mobileStereoRefs: {},
+        mobileActiveVoices: [],
         auditionRestoreTimer: null,
         auditionReleaseTimers: [],
         activeAuditionSources: [],
@@ -1204,9 +1206,253 @@
         }
     }
 
+    const MOBILE_MAX_STEREO_VOICES = 20;
+
     function getLiveSampleUrlsForPatch(def) {
         if (!def || !def.urls) return null;
         return def.urls;
+    }
+
+    /**
+     * Zero-copy reference table pointing directly at Tone's untouched full-stereo decoded AudioBuffers.
+     * Allocates 0 bytes of extra audio RAM and preserves 100% desktop stereo sample quality.
+     */
+    function getMobileStereoSampleRefs(patchId, toneBuffers, liveUrls) {
+        if (state.mobileStereoRefs[patchId] && state.mobileStereoRefs[patchId].length > 0) {
+            return state.mobileStereoRefs[patchId];
+        }
+        if (!toneBuffers || !liveUrls) return null;
+        const refs = [];
+        for (const noteName of Object.keys(liveUrls)) {
+            if (!toneBuffers.has(noteName)) continue;
+            const tb = toneBuffers.get(noteName);
+            const nativeBuf = tb && typeof tb.get === 'function' ? tb.get() : tb;
+            if (!nativeBuf) continue;
+            refs.push({
+                midi: noteNameToMidiNumber(noteName),
+                buffer: nativeBuf,
+            });
+        }
+        if (refs.length === 0) return null;
+        refs.sort((a, b) => a.midi - b.midi);
+        state.mobileStereoRefs[patchId] = refs;
+        return refs;
+    }
+
+    function pruneMobileActiveVoices(now) {
+        const pool = state.mobileActiveVoices;
+        if (!pool || pool.length === 0) return;
+        let writeIdx = 0;
+        for (let i = 0; i < pool.length; i++) {
+            const v = pool[i];
+            if (!v || v.stopped) continue;
+            if (v.releaseEnd > 0 && v.releaseEnd < now - 0.03) {
+                v.stopped = true;
+                continue;
+            }
+            pool[writeIdx++] = v;
+        }
+        pool.length = writeIdx;
+    }
+
+    /**
+     * Smoothly trims only runaway overlapping release tails when dense fast chords exceed 20 voices.
+     * Priority: (1) oldest already-releasing non-highlighted tail, (2) oldest already-releasing tail,
+     * (3) oldest non-highlighted voice, (4) oldest voice overall.
+     */
+    function enforceMobileStereoVoiceCap(rawCtx, now) {
+        pruneMobileActiveVoices(now);
+        const pool = state.mobileActiveVoices;
+        while (pool.length >= MOBILE_MAX_STEREO_VOICES) {
+            let victimIdx = -1;
+            for (let i = 0; i < pool.length; i++) {
+                const v = pool[i];
+                if (!v.isHighlighted && v.holdEnd > 0 && now >= v.holdEnd) {
+                    victimIdx = i;
+                    break;
+                }
+            }
+            if (victimIdx < 0) {
+                for (let i = 0; i < pool.length; i++) {
+                    const v = pool[i];
+                    if (v.holdEnd > 0 && now >= v.holdEnd) {
+                        victimIdx = i;
+                        break;
+                    }
+                }
+            }
+            if (victimIdx < 0) {
+                for (let i = 0; i < pool.length; i++) {
+                    if (!pool[i].isHighlighted) {
+                        victimIdx = i;
+                        break;
+                    }
+                }
+            }
+            if (victimIdx < 0) victimIdx = 0;
+
+            const victim = pool.splice(victimIdx, 1)[0];
+            if (victim && !victim.stopped) {
+                victim.stopped = true;
+                try {
+                    const t = Math.max(rawCtx.currentTime, now);
+                    victim.env.gain.cancelScheduledValues(t);
+                    victim.env.gain.setTargetAtTime(0.0001, t, 0.0065);
+                    victim.src.stop(t + 0.030);
+                } catch (_) { /* ignore */ }
+            }
+        }
+    }
+
+    /**
+     * Step 1 Zero-Compromise Mobile Fast Sampler:
+     * - Plays the EXACT untouched full-stereo desktop AudioBuffers with identical desktop attack & release
+     *   across ALL parts (so every voice sits naturally in the same studio acoustic space).
+     * - Eliminates Tone.Sampler's heavy per-note JS/GC wrapper churn by using bare-metal
+     *   AudioBufferSourceNode + GainNode connected once to each part's gain bus.
+     * - Caps runaway release-tail pile-up at 20 stereo voices smoothly on fast/dense passages.
+     */
+    function createMobileFastStereoSampler(part, sampleRefs, { attack = 0.005, release = 0.85, volumeDb = -1, destination }) {
+        const ctx = getToneContext();
+        const rawCtx = ctx && (ctx.rawContext || ctx._context);
+        if (!rawCtx || !sampleRefs || sampleRefs.length === 0 || !destination) return null;
+
+        const bus = rawCtx.createGain();
+        bus.gain.value = 1;
+        Tone.connect(bus, destination);
+
+        const baseLinearGain = Math.pow(10, (volumeDb || 0) / 20);
+        const attackSec = Math.max(0.004, attack);
+        const releaseSec = Math.max(0.05, release);
+        const ownVoices = new Set();
+
+        const pickNearest = (targetMidi) => {
+            let best = sampleRefs[0];
+            let bestDiff = Math.abs(targetMidi - best.midi);
+            for (let i = 1; i < sampleRefs.length; i++) {
+                const diff = Math.abs(targetMidi - sampleRefs[i].midi);
+                if (diff < bestDiff) {
+                    bestDiff = diff;
+                    best = sampleRefs[i];
+                } else if (sampleRefs[i].midi > targetMidi) {
+                    break;
+                }
+            }
+            return best;
+        };
+
+        const spawnVoice = (freqHz, durationSec, audioTime, velocity = 0.85, autoRelease = true) => {
+            const now = rawCtx.currentTime;
+            enforceMobileStereoVoiceCap(rawCtx, now);
+
+            const targetMidi = 69 + 12 * Math.log2(Math.max(20, freqHz) / 440);
+            const sample = pickNearest(targetMidi);
+            const playbackRate = Math.pow(2, (targetMidi - sample.midi) / 12);
+
+            const startTime = Math.max(
+                now + 0.002,
+                (typeof audioTime === 'number' && Number.isFinite(audioTime)) ? audioTime : now + 0.002
+            );
+            const peakGain = Math.max(0.0005, Math.min(1.5, (typeof velocity === 'number' ? velocity : 0.85) * baseLinearGain));
+
+            const src = rawCtx.createBufferSource();
+            const env = rawCtx.createGain();
+            src.buffer = sample.buffer;
+            src.playbackRate.value = playbackRate;
+            src.connect(env);
+            env.connect(bus);
+
+            env.gain.setValueAtTime(0.0001, startTime);
+            env.gain.linearRampToValueAtTime(peakGain, startTime + attackSec);
+
+            const maxSampleSec = (sample.buffer.duration || 8.0) / Math.max(0.25, playbackRate);
+            let holdEnd = 0;
+            let releaseEnd = startTime + maxSampleSec;
+
+            if (autoRelease) {
+                holdEnd = Math.max(startTime + attackSec + 0.015, startTime + Math.max(0.04, durationSec || 0.25));
+                releaseEnd = Math.min(startTime + maxSampleSec, holdEnd + releaseSec);
+                const actualHoldEnd = Math.max(startTime + attackSec + 0.01, Math.min(holdEnd, releaseEnd - 0.02));
+                const actualRelDur = Math.max(0.02, releaseEnd - actualHoldEnd);
+                env.gain.setValueAtTime(peakGain, actualHoldEnd);
+                env.gain.setTargetAtTime(0.0001, actualHoldEnd, actualRelDur / 3.6);
+                src.start(startTime);
+                src.stop(releaseEnd + 0.03);
+            } else {
+                src.start(startTime);
+                src.stop(startTime + maxSampleSec + 0.02);
+            }
+
+            const voice = {
+                src,
+                env,
+                freqHz,
+                partId: part ? part.id : null,
+                isHighlighted: Boolean(part && part.highlighted),
+                startTime,
+                holdEnd,
+                releaseEnd,
+                released: autoRelease,
+                stopped: false,
+            };
+
+            ownVoices.add(voice);
+            state.mobileActiveVoices.push(voice);
+
+            src.onended = () => {
+                voice.stopped = true;
+                ownVoices.delete(voice);
+                try { src.disconnect(); } catch (_) { /* ignore */ }
+                try { env.disconnect(); } catch (_) { /* ignore */ }
+            };
+            return voice;
+        };
+
+        const fadeOutVoice = (voice, time, fadeSec) => {
+            if (!voice || voice.stopped) return;
+            voice.stopped = true;
+            voice.released = true;
+            ownVoices.delete(voice);
+            try {
+                const now = rawCtx.currentTime;
+                const t = Math.max(now, (typeof time === 'number' && Number.isFinite(time)) ? time : now);
+                const dur = Math.max(0.008, fadeSec || 0.020);
+                voice.env.gain.cancelScheduledValues(t);
+                voice.env.gain.setTargetAtTime(0.0001, t, dur / 3.5);
+                voice.src.stop(t + dur + 0.015);
+            } catch (_) { /* ignore */ }
+        };
+
+        return {
+            isMobileFastStereoSampler: true,
+            attack: attackSec,
+            release: releaseSec,
+            triggerAttackRelease(freqHz, durationSec, audioTime, velocity = 0.85) {
+                spawnVoice(freqHz, durationSec, audioTime, velocity, true);
+            },
+            triggerAttack(freqHz, audioTime, velocity = 0.85) {
+                spawnVoice(freqHz, 0, audioTime, velocity, false);
+            },
+            triggerRelease(freqHz, audioTime) {
+                const targetFreq = Number(freqHz) || 0;
+                for (const v of Array.from(ownVoices)) {
+                    if (!v.stopped && !v.released && Math.abs(v.freqHz - targetFreq) < 0.75) {
+                        fadeOutVoice(v, audioTime, releaseSec);
+                    }
+                }
+            },
+            releaseAll(time, fadeOverrideSec) {
+                const fade = typeof fadeOverrideSec === 'number' ? fadeOverrideSec : 0.020;
+                for (const v of Array.from(ownVoices)) {
+                    fadeOutVoice(v, time, fade);
+                }
+                ownVoices.clear();
+            },
+            dispose() {
+                this.releaseAll(rawCtx.currentTime, 0.010);
+                try { bus.disconnect(); } catch (_) { /* ignore */ }
+            },
+        };
     }
 
     function ensureMasterAudioChain() {
@@ -1404,20 +1650,36 @@
         }
 
         const liveUrls = getLiveSampleUrlsForPatch(def);
+        const isMob = isMobileAudioPlatform();
         if (liveUrls && cachedBuffers && !state.instrumentFailed[patchId]) {
-            const bufferMap = {};
-            for (const noteName of Object.keys(liveUrls)) {
-                if (cachedBuffers.has(noteName)) {
-                    bufferMap[noteName] = cachedBuffers.get(noteName);
+            let builtFastStereo = null;
+            if (isMob) {
+                const refs = getMobileStereoSampleRefs(patchId, cachedBuffers, liveUrls);
+                if (refs && refs.length > 0) {
+                    builtFastStereo = createMobileFastStereoSampler(part, refs, {
+                        attack: def.attack ?? 0.005,
+                        release: def.release ?? 0.5,
+                        volumeDb: def.volumeDb ?? -2,
+                        destination: targetDest,
+                    });
                 }
             }
-            // Identical desktop-quality Tone.Sampler across all parts on both desktop and mobile
-            part.instrument = new Tone.Sampler({
-                urls: bufferMap,
-                attack: def.attack ?? 0.005,
-                release: def.release ?? 0.5,
-                volume: def.volumeDb ?? -2,
-            }).connect(targetDest);
+            if (builtFastStereo) {
+                part.instrument = builtFastStereo;
+            } else {
+                const bufferMap = {};
+                for (const noteName of Object.keys(liveUrls)) {
+                    if (cachedBuffers.has(noteName)) {
+                        bufferMap[noteName] = cachedBuffers.get(noteName);
+                    }
+                }
+                part.instrument = new Tone.Sampler({
+                    urls: bufferMap,
+                    attack: def.attack ?? 0.005,
+                    release: def.release ?? 0.5,
+                    volume: def.volumeDb ?? -2,
+                }).connect(targetDest);
+            }
             part._usingTemporaryFallback = false;
         } else {
             part.instrument = createFallbackSynth(def.synthFamily, targetDest);
@@ -1599,7 +1861,11 @@
 
             if (typeof inst.releaseAll === 'function') {
                 try {
-                    inst.releaseAll(time);
+                    if (inst.isMobileFastStereoSampler) {
+                        inst.releaseAll(time, fadeSec);
+                    } else {
+                        inst.releaseAll(time);
+                    }
                 } catch (_) {
                     try { inst.releaseAll(); } catch (__) { /* ignore */ }
                 }

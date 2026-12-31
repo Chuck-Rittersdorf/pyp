@@ -243,6 +243,20 @@ input:focus-visible,
     color: var(--accent-hover);
 }
 
+.brand-version-tag {
+    font-family: var(--font-sans);
+    font-size: 9px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.02em;
+    color: var(--text-muted);
+    line-height: 1;
+    align-self: flex-end;
+    margin: 0 2px 5px -4px;
+    user-select: none;
+    pointer-events: none;
+}
+
 .toolbar-divider {
     width: 1px;
     height: 24px;
@@ -4703,6 +4717,11 @@ body.is-bar-slider-dragging *,
     .mobile-home-btn .brand-badge::before {
         top: 5px;
         height: 17px;
+    }
+
+    .mobile-home-btn .brand-version-tag {
+        font-size: 8.5px;
+        margin: 0 0 7px -4px;
     }
 
     .mobile-title-wrap {
