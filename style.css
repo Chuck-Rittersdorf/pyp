@@ -1455,7 +1455,9 @@ body.viewport-fullscreen .viewport-floating-hud {
 .osmd-score-track.page-mode {
     display: block;
     width: 100%;
+    max-width: 100%;
     box-sizing: border-box;
+    overflow-x: hidden;
 }
 
 .osmd-score-inner {
@@ -1471,7 +1473,28 @@ body.viewport-fullscreen .viewport-floating-hud {
 .osmd-score-track.page-mode .osmd-score-inner {
     display: block;
     width: 100%;
+    max-width: 100%;
+    min-width: 0;
     will-change: auto;
+}
+
+/* Compact System-1 part badge when Page View runs on narrow portrait mobile (keeps full width for sheet music!) */
+.osmd-score-track.page-mode.page-narrow-mobile .staff-start-part-group {
+    transform: translate(0, -105%);
+    justify-content: flex-start;
+    gap: 4px;
+}
+
+.osmd-score-track.page-mode.page-narrow-mobile .staff-start-part-name {
+    font-size: 10.5px;
+    padding: 0 3px;
+}
+
+.osmd-score-track.page-mode.page-narrow-mobile .staff-my-part-btn {
+    min-height: 22px !important;
+    height: 22px;
+    padding: 0 7px !important;
+    font-size: 10.5px !important;
 }
 
 /* Ensure OSMD SVG does not obscure the cursor behind an opaque fill */
@@ -5716,7 +5739,11 @@ body.is-bar-slider-dragging *,
         }
     }
 
-    /* Larger welcome screen CTA buttons on mobile */
+    /* Larger welcome screen CTA buttons on mobile; hide Upload Folder (Open Score File(s) supports multi-select!) */
+    #welcomeFolderBtn {
+        display: none !important;
+    }
+
     .cta-btn {
         height: 44px;
         padding: 0 16px;

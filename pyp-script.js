@@ -4155,33 +4155,75 @@
      * Rebuilds only the visual score & cursor coordinates after zoom, view mode, or part visibility re-render,
      * keeping Tone.Transport running 100% uninterrupted during active playback!
      */
+    function getPageViewPadding() {
+        const boxW = dom.scoreDisplayArea ? dom.scoreDisplayArea.clientWidth : window.innerWidth;
+        if (boxW <= 540) {
+            // Narrow portrait mobile: give virtually full viewport width to wrapped music systems
+            return { left: 10, right: 10, isNarrowMobile: true };
+        }
+        const isLandscapeMob = window.innerWidth <= 960 && window.innerHeight <= 500;
+        if (isLandscapeMob || boxW <= 768) {
+            return { left: 176, right: 20, isNarrowMobile: false };
+        }
+        return { left: 174, right: 24, isNarrowMobile: false };
+    }
+
+    function configureOsmdLayoutOptions(osmd) {
+        if (!osmd) return;
+        const isContinuous = Boolean(state.continuousScrollMode);
+        osmd.setOptions({
+            renderSingleHorizontalStaffline: isContinuous,
+            newSystemFromXML: false,
+            newPageFromXML: false,
+            pageFormat: 'Endless',
+        });
+        if (osmd.EngravingRules) {
+            osmd.EngravingRules.RenderMeasureNumbers = false;
+            osmd.EngravingRules.NewSystemAtXMLNewSystemAttribute = false;
+            osmd.EngravingRules.NewPageAtXMLNewPageAttribute = false;
+            // Allow long scores (>300 measures) on a single horizontal strip in Continuous View;
+            // in Page View wrap strictly to the visible container width with comfortable margins.
+            osmd.EngravingRules.SheetMaximumWidth = isContinuous ? 500000 : 32767;
+            if (!isContinuous) {
+                const { isNarrowMobile } = getPageViewPadding();
+                osmd.EngravingRules.PageLeftMargin = isNarrowMobile ? 0.5 : 1.0;
+                osmd.EngravingRules.PageRightMargin = isNarrowMobile ? 0.8 : 1.4;
+                osmd.EngravingRules.PageTopMargin = isNarrowMobile ? 2.2 : 1.8;
+                osmd.EngravingRules.PageBottomMargin = 2.0;
+            } else {
+                osmd.EngravingRules.PageLeftMargin = 5;
+                osmd.EngravingRules.PageRightMargin = 5;
+                osmd.EngravingRules.PageTopMargin = 5;
+                osmd.EngravingRules.PageBottomMargin = 5;
+            }
+        }
+    }
+
     function reRenderScorePreservingState() {
         if (!state.osmd || !state.scoreLoaded) return;
 
         clearAllNoteHighlights();
-        updateContinuousHorizontalPadding(true);
+        // In Continuous View reset horizontal padding to 0 before render;
+        // in Page View apply exact page margins BEFORE osmd.render() so OSMD wraps strictly inside the visible width!
+        updateContinuousHorizontalPadding(state.continuousScrollMode);
         syncOsmdInstrumentVisibility();
         configureRepetitionMode(state.osmd);
         configureMultiRestMinusOneRule(state.osmd);
+        configureOsmdLayoutOptions(state.osmd);
 
-        state.osmd.setOptions({
-            renderSingleHorizontalStaffline: state.continuousScrollMode,
-        });
-        if (state.osmd.EngravingRules) {
-            state.osmd.EngravingRules.RenderMeasureNumbers = false;
-            // Allow long scores (e.g. full Masses / Oratorios >300 measures) to render on a single
-            // unbroken horizontal strip in Continuous View instead of wrapping/clipping at 32,767 px.
-            state.osmd.EngravingRules.SheetMaximumWidth = state.continuousScrollMode ? 500000 : 32767;
-        }
         state.osmd.zoom = getEffectiveOsmdZoom();
         state.osmd.render();
         captureBaseSvgDimensions();
+        if (!state.continuousScrollMode && dom.scoreDisplayArea) {
+            state._lastPageRenderWidth = dom.scoreDisplayArea.clientWidth;
+            dom.scoreDisplayArea.scrollLeft = 0;
+        }
 
         extractScoreData(true);
 
         // Sync cursor & camera to the live musical position without pausing or restarting Tone.Transport
         const liveTicks = state.isPlaying
-            ? Math.max(0, Math.min(state.totalMusicalTicks, getToneTransport().ticks))
+            ? Math.max(0, Math.min(state.totalMusicalTicks, getAudibleTransportTicks()))
             : state.currentTicks;
         state.currentTicks = liveTicks;
         state.smoothTicks = liveTicks;
@@ -4549,20 +4591,21 @@
 
         track.classList.toggle('page-mode', !state.continuousScrollMode);
 
-        if (resetForRender) {
-            state.continuousPadX = 0;
-            track.style.paddingLeft = '0px';
-            track.style.paddingRight = '0px';
+        if (!state.continuousScrollMode) {
+            const { left: pageLeftPad, right: pageRightPad, isNarrowMobile } = getPageViewPadding();
+            track.classList.toggle('page-narrow-mobile', isNarrowMobile);
+            state.continuousPadX = pageLeftPad;
+            track.style.paddingLeft = `${pageLeftPad}px`;
+            track.style.paddingRight = `${pageRightPad}px`;
             if (inner) inner.style.transform = '';
             return;
         }
 
-        if (!state.continuousScrollMode) {
-            // In Page View, reserve left margin on the track so the part name and "This is my part ->" button
-            // sit cleanly in front of the first system's staves without overlapping the clef or notes
-            const pageLeftPad = window.innerWidth <= 768 ? 148 : 184;
-            state.continuousPadX = pageLeftPad;
-            track.style.paddingLeft = `${pageLeftPad}px`;
+        track.classList.remove('page-narrow-mobile');
+
+        if (resetForRender) {
+            state.continuousPadX = 0;
+            track.style.paddingLeft = '0px';
             track.style.paddingRight = '0px';
             if (inner) inner.style.transform = '';
             return;
@@ -7558,17 +7601,16 @@
         const mobile = isMobileBrowserDevice();
         if (dom.fileInput) {
             if (mobile) {
-                // On mobile (Android/iOS/DuckDuckGo), omitting accept & multiple lets users single-tap
-                // ANY .xml/.musicxml/.mxl/.mid file immediately without greyed-out extensions or stuck multi-select.
+                // On mobile, omit accept so .xml/.musicxml/.mxl/.mid are never greyed out,
+                // and allow selecting 1 or multiple score files via "Open Score File(s)".
                 dom.fileInput.removeAttribute('accept');
-                dom.fileInput.removeAttribute('multiple');
+                dom.fileInput.setAttribute('multiple', '');
             } else {
                 dom.fileInput.setAttribute('accept', '.xml,.musicxml,.mxl,.mid,.midi');
                 dom.fileInput.setAttribute('multiple', '');
             }
         }
         if (dom.mobileMultiFileInput) {
-            // Never set custom extensions in accept on mobile multi-file input; JS filters supported score files cleanly
             dom.mobileMultiFileInput.removeAttribute('accept');
             dom.mobileMultiFileInput.setAttribute('multiple', '');
         }
@@ -9302,6 +9344,7 @@
                 entries.push({
                     part,
                     staffStartX: rect.startXPx,
+                    topLinePx: rect.topLinePx,
                     centerAnchorY: rect.centerY,
                     effScaleX: page0Mapper.vfScaleX || effZoom,
                 });
@@ -9358,10 +9401,18 @@
             // Position right in front of the beginning of the staff, vertically centered on the exact 5-line staff
             const rightAnchorX = Math.max(minRightAnchorX, staffStartX - 6 * effScaleX);
 
+            const isNarrowPageMode = !state.continuousScrollMode && getPageViewPadding().isNarrowMobile;
             const group = document.createElement('div');
             group.className = `staff-start-part-group${isHighlighted ? ' active' : ''}`;
-            group.style.left = `${rightAnchorX.toFixed(1)}px`;
-            group.style.top = `${centerAnchorY.toFixed(1)}px`;
+            if (isNarrowPageMode) {
+                // Sit cleanly above the left start of each staff on System 1 so all music gets 100% phone width
+                const topY = typeof item.topLinePx === 'number' ? item.topLinePx : (centerAnchorY - 14);
+                group.style.left = `${Math.max(2, staffStartX).toFixed(1)}px`;
+                group.style.top = `${Math.max(18, topY - 3).toFixed(1)}px`;
+            } else {
+                group.style.left = `${rightAnchorX.toFixed(1)}px`;
+                group.style.top = `${centerAnchorY.toFixed(1)}px`;
+            }
 
             const nameSpan = document.createElement('span');
             nameSpan.className = 'staff-start-part-name';
@@ -10898,6 +10949,9 @@
 
             // Create fresh OSMD instance with autoResize: false & followCursor: false
             // (We handle resize and smooth 60fps camera scrolling ourselves with zero conflicts!)
+            // Apply Page View container padding BEFORE OSMD initializes & renders so wrapped systems fit strictly inside viewport
+            updateContinuousHorizontalPadding(state.continuousScrollMode);
+
             const osmd = new opensheetmusicdisplay.OpenSheetMusicDisplay(scoreInner, {
                 autoResize: false,
                 backend: 'svg',
@@ -10905,6 +10959,9 @@
                 drawingParameters: CONFIG.OSMD_DRAWING_PARAMETERS,
                 followCursor: false,
                 renderSingleHorizontalStaffline: state.continuousScrollMode,
+                newSystemFromXML: false,
+                newPageFromXML: false,
+                pageFormat: 'Endless',
                 cursorsOptions: [
                     {
                         type: getCurrentCursorType(),
@@ -10919,10 +10976,7 @@
             if (loadGen !== state.loadGenerationId) {
                 return; // A newer score load or Home reset was triggered while parsing
             }
-            if (osmd.EngravingRules) {
-                osmd.EngravingRules.RenderMeasureNumbers = false;
-                osmd.EngravingRules.SheetMaximumWidth = state.continuousScrollMode ? 500000 : 32767;
-            }
+            configureOsmdLayoutOptions(osmd);
             const realReps = getRealRepetitions(osmd);
             state.scoreHasRepeats = realReps.length > 0;
             state.repeatsEnabled = false;
@@ -10935,6 +10989,10 @@
             osmd.zoom = getEffectiveOsmdZoom();
             osmd.render();
             captureBaseSvgDimensions();
+            if (!state.continuousScrollMode && dom.scoreDisplayArea) {
+                state._lastPageRenderWidth = dom.scoreDisplayArea.clientWidth;
+                dom.scoreDisplayArea.scrollLeft = 0;
+            }
 
             state.osmd = osmd;
             state.scoreLoaded = true;
@@ -13865,8 +13923,11 @@
         if (dom.mobileMultiFileInput) {
             dom.mobileMultiFileInput.addEventListener('change', (e) => {
                 const files = e.target.files ? Array.from(e.target.files) : [];
-                if (files.length > 0) {
+                if (files.length > 1) {
                     importUserScoreFiles(files);
+                } else if (files.length === 1) {
+                    if (dom.scoresFolderSelect) dom.scoresFolderSelect.value = '';
+                    loadScoreFromFile(files[0]);
                 }
                 dom.mobileMultiFileInput.value = '';
             });
@@ -14258,17 +14319,29 @@
             if (dom.zoomResetBtn) dom.zoomResetBtn.textContent = `${Math.round(state.zoom * 100)}%`;
             syncMobileUI();
             if (state.scoreLoaded) {
+                if (state._pageZoomReflowTimer) {
+                    window.clearTimeout(state._pageZoomReflowTimer);
+                    state._pageZoomReflowTimer = null;
+                }
                 applyFastVectorZoom(prevEffZoom, newEffZoom);
 
-                // Preserve user's pinch focal point after vector zoom
-                if (box && track && focalViewportX !== null && focalViewportY !== null) {
+                if (!state.continuousScrollMode) {
+                    // In Page View, immediately re-wrap systems to fit cleanly inside the visible viewport at the new zoom level!
+                    state._pageZoomReflowTimer = window.setTimeout(() => {
+                        state._pageZoomReflowTimer = null;
+                        if (state.scoreLoaded && !state.continuousScrollMode) {
+                            reRenderScorePreservingState();
+                        }
+                    }, 90);
+                } else if (box && track && focalViewportX !== null && focalViewportY !== null) {
+                    // Preserve user's pinch focal point after vector zoom in Continuous View
                     const hasCenteredPart = state.centeredStaffBands && state.centeredStaffBands.length > 0;
                     if (!hasCenteredPart && prevInnerY !== null) {
                         const newPadTop = parseFloat(track.style.paddingTop) || 0;
                         const maxScrollY = Math.max(0, box.scrollHeight - box.clientHeight);
                         box.scrollTop = Math.max(0, Math.min(maxScrollY, Math.round((newPadTop + prevInnerY * scaleRatio) - focalViewportY)));
                     }
-                    if (!state.isPlaying && state.continuousScrollMode && prevInnerX !== null) {
+                    if (!state.isPlaying && prevInnerX !== null) {
                         const maxScrollX = Math.max(0, box.scrollWidth - box.clientWidth);
                         box.scrollLeft = Math.max(0, Math.min(maxScrollX, Math.round(((state.continuousPadX || 0) + prevInnerX * scaleRatio) - focalViewportX)));
                         state.cameraScrollX = box.scrollLeft;
@@ -15042,21 +15115,20 @@
             }
         }
 
-        // Responsive Window Resize (Debounced: re-align bar ticks, update Continuous View centering, or re-render Page View)
+        // Responsive Window Resize & Mobile Portrait/Landscape Orientation Reflow
         let resizeTimer = null;
-        let lastBoxWidth = dom.scoreDisplayArea ? dom.scoreDisplayArea.clientWidth : 0;
-        window.addEventListener('resize', () => {
+        const scheduleScoreViewportReflow = (delayMs = 130) => {
             window.clearTimeout(resizeTimer);
             resizeTimer = window.setTimeout(() => {
                 renderBarTickMarks();
                 updateLoopTrackHighlight();
                 if (state.scoreLoaded && dom.scoreDisplayArea) {
-                    const targetEffZoom = getEffectiveOsmdZoom();
-                    const currentEffZoom = state.osmd?.zoom || state.renderedEffZoom || targetEffZoom;
-                    if (Math.abs(targetEffZoom - currentEffZoom) > 0.005) {
-                        applyFastVectorZoom(currentEffZoom, targetEffZoom);
-                    }
                     if (state.continuousScrollMode) {
+                        const targetEffZoom = getEffectiveOsmdZoom();
+                        const currentEffZoom = state.osmd?.zoom || state.renderedEffZoom || targetEffZoom;
+                        if (Math.abs(targetEffZoom - currentEffZoom) > 0.005) {
+                            applyFastVectorZoom(currentEffZoom, targetEffZoom);
+                        }
                         updateContinuousHorizontalPadding(false);
                         renderStaffHighlights();
                         renderStaffStartPartPointers();
@@ -15064,8 +15136,11 @@
                         updateCameraForTicks(state.isPlaying ? state.smoothTicks : state.currentTicks, 0, true);
                     } else {
                         const newW = dom.scoreDisplayArea.clientWidth;
-                        if (Math.abs(newW - lastBoxWidth) > 24) {
-                            lastBoxWidth = newW;
+                        const prevW = typeof state._lastPageRenderWidth === 'number' ? state._lastPageRenderWidth : 0;
+                        const targetEffZoom = getEffectiveOsmdZoom();
+                        const currentEffZoom = state.osmd?.zoom || state.renderedEffZoom || targetEffZoom;
+                        if (Math.abs(newW - prevW) > 8 || Math.abs(targetEffZoom - currentEffZoom) > 0.005) {
+                            state._lastPageRenderWidth = newW;
                             reRenderScorePreservingState();
                         } else {
                             renderStaffHighlights();
@@ -15074,8 +15149,13 @@
                         }
                     }
                 }
-            }, 220);
-        });
+            }, delayMs);
+        };
+        window.addEventListener('resize', () => scheduleScoreViewportReflow(130));
+        window.addEventListener('orientationchange', () => scheduleScoreViewportReflow(180));
+        if (window.visualViewport) {
+            window.visualViewport.addEventListener('resize', () => scheduleScoreViewportReflow(150));
+        }
 
         // MuseScore-Style Keyboard Shortcuts
         document.addEventListener('keydown', (e) => {
