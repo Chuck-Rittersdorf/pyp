@@ -1763,6 +1763,11 @@
         const sampledIds = Object.values(INSTRUMENT_CATALOG)
             .filter((def) => Boolean(def && def.urls))
             .map((def) => def.id);
+        // On Firefox Android, .m4a (Harpsichord) decodes slower via MediaCodec than .mp3 (Piano);
+        // queue Harpsichord first so it isn't stuck behind 30 Piano MP3s in Firefox's decode queue.
+        if (/Firefox|FxiOS/i.test(navigator.userAgent || '')) {
+            sampledIds.sort((a, b) => (a === 'harpsichord' ? -1 : (b === 'harpsichord' ? 1 : 0)));
+        }
         return preloadSampledPatches(sampledIds);
     }
 
@@ -2432,10 +2437,12 @@
                 });
 
                 if (anyMissingBuffer) {
+                    const isFirefox = /Firefox|FxiOS/i.test(navigator.userAgent || '');
+                    const waitMs = isFirefox ? (isMob ? 2600 : 1200) : (isMob ? 450 : 180);
                     const bgPreload = preloadRequiredInstrumentBuffers();
                     await Promise.race([
                         bgPreload,
-                        new Promise((resolve) => window.setTimeout(resolve, isMob ? 450 : 180)),
+                        new Promise((resolve) => window.setTimeout(resolve, waitMs)),
                     ]);
                 }
 
