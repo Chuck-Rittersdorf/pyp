@@ -1196,8 +1196,8 @@
         if (typeof Tone === 'undefined' || typeof Tone.Context !== 'function' || typeof Tone.setContext !== 'function') return;
         try {
             const playbackCtx = new Tone.Context({
-                latencyHint: 'playback',
-                lookAhead: 0.20,
+                latencyHint: 'balanced',
+                lookAhead: 0.14,
             });
             playbackCtx.updateInterval = 0.025;
             Tone.setContext(playbackCtx);
@@ -1228,9 +1228,32 @@
             const tb = toneBuffers.get(noteName);
             const nativeBuf = tb && typeof tb.get === 'function' ? tb.get() : tb;
             if (!nativeBuf) continue;
+            // Detect leading MP3/codec priming silence (~13-25ms on Salamander MP3s) once at load
+            // so AudioBufferSourceNode.start(t, trimOffsetSec) strikes right on the exact beat at zero CPU/RAM cost!
+            let trimOffsetSec = 0;
+            try {
+                const sr = nativeBuf.sampleRate || 44100;
+                const ch0 = nativeBuf.getChannelData(0);
+                const scanLen = Math.min(ch0.length, Math.floor(sr * 0.08));
+                let peak = 0;
+                for (let i = 0; i < scanLen; i++) {
+                    const a = Math.abs(ch0[i]);
+                    if (a > peak) peak = a;
+                }
+                const thresh = Math.max(0.003, peak * 0.02);
+                let firstIdx = 0;
+                for (; firstIdx < scanLen; firstIdx++) {
+                    if (Math.abs(ch0[firstIdx]) >= thresh) break;
+                }
+                const preRollSamples = Math.floor(sr * 0.0015);
+                if (firstIdx > preRollSamples) {
+                    trimOffsetSec = Math.min(0.045, (firstIdx - preRollSamples) / sr);
+                }
+            } catch (_) { /* ignore */ }
             refs.push({
                 midi: noteNameToMidiNumber(noteName),
                 buffer: nativeBuf,
+                trimOffsetSec,
             });
         }
         if (refs.length === 0) return null;
@@ -1365,7 +1388,9 @@
             env.gain.setValueAtTime(0.0001, startTime);
             env.gain.linearRampToValueAtTime(peakGain, startTime + attackSec);
 
-            const maxSampleSec = (sample.buffer.duration || 8.0) / Math.max(0.25, playbackRate);
+            const trimOff = sample.trimOffsetSec || 0;
+            const remainingBufSec = Math.max(0.1, (sample.buffer.duration || 8.0) - trimOff);
+            const maxSampleSec = remainingBufSec / Math.max(0.25, playbackRate);
             let holdEnd = 0;
             let releaseEnd = startTime + maxSampleSec;
 
@@ -1377,10 +1402,10 @@
                 // Crisp felt-damper decay: silences cleanly right at note end / rests without smearing into next notes
                 env.gain.setValueAtTime(peakGain, actualHoldEnd);
                 env.gain.setTargetAtTime(0.0001, actualHoldEnd, actualRelDur / 5.0);
-                src.start(startTime);
+                src.start(startTime, trimOff);
                 src.stop(releaseEnd + 0.02);
             } else {
-                src.start(startTime);
+                src.start(startTime, trimOff);
                 src.stop(startTime + maxSampleSec + 0.02);
             }
 
@@ -2417,7 +2442,7 @@
                     try {
                         const ctx = typeof Tone.getContext === 'function' ? Tone.getContext() : Tone.context;
                         if (ctx && typeof ctx.lookAhead === 'number') {
-                            ctx.lookAhead = isMob ? 0.20 : 0.08;
+                            ctx.lookAhead = isMob ? 0.14 : 0.08;
                             if (isMob) ctx.updateInterval = 0.025;
                         }
                     } catch (_) { /* ignore */ }
@@ -4855,10 +4880,22 @@
         const lookAheadSec = typeof ctx.lookAhead === 'number' ? ctx.lookAhead : 0.03;
         const baseLat = typeof rawCtx?.baseLatency === 'number' ? rawCtx.baseLatency : 0.012;
         const outLat = typeof rawCtx?.outputLatency === 'number' ? rawCtx.outputLatency : 0;
-        const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
-        const hardwareLatSec = outLat > 0
-            ? (baseLat + outLat)
-            : (baseLat + (isMobile ? 0.065 : 0.018));
+        const ua = navigator.userAgent || '';
+        const isAndroid = /Android/i.test(ua);
+        const isMobile = isAndroid || /iPhone|iPad|iPod/i.test(ua);
+        // On Android Chrome, AudioContext.outputLatency is usually 0/unreported even though AudioFlinger + DAC
+        // add ~95-115ms on 'balanced' streams (plus ~6ms DynamicsCompressorNode lookahead).
+        // Compensate accurately so the visual cursor aligns dead-on with the audible note strike!
+        let hardwareLatSec;
+        if (outLat > 0) {
+            hardwareLatSec = baseLat + outLat + (isMobile ? 0.012 : 0);
+        } else if (isAndroid) {
+            hardwareLatSec = Math.max(0.115, baseLat + 0.095);
+        } else if (isMobile) {
+            hardwareLatSec = baseLat + 0.068;
+        } else {
+            hardwareLatSec = baseLat + 0.018;
+        }
 
         const totalLatencySec = lookAheadSec + hardwareLatSec;
         const liveBpm = getEffectiveBpm();
