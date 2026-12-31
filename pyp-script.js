@@ -316,6 +316,8 @@
         centeredStaffBands: [],
         highlightedRestRuns: [],
         audioReadyPromise: null,
+        mobileRawBuffers: {},
+        mobileActiveVoices: [],
         auditionRestoreTimer: null,
         auditionReleaseTimers: [],
         activeAuditionSources: [],
@@ -1182,10 +1184,12 @@
         return Math.pow(clamped / 100, 1.8);
     }
 
+    const MOBILE_MAX_GLOBAL_VOICES = 14;
+
     /**
-     * Configures Tone.js on mobile (Android Pixel / iOS) to use a deep, glitch-free 'playback' hardware
-     * AudioContext buffer (~50-80ms AAudio playback ringbuffer instead of the fragile ~3ms 'interactive'
-     * fast-track buffer that underruns under polyphonic sample resampling) with 220ms scheduling lookAhead.
+     * Configures Tone.js on mobile (Android / iOS) to use a deep, glitch-free 'playback' hardware
+     * AudioContext buffer with a generous 340ms lookAhead (driven by Tone's Web Worker clock) so
+     * SVG scrolling or touch gestures on the main thread never starve audio scheduling.
      * Must run BEFORE any Tone.ToneAudioBuffers or Tone nodes are instantiated.
      */
     function initMobilePlaybackAudioContextOnce() {
@@ -1196,8 +1200,8 @@
         try {
             const playbackCtx = new Tone.Context({
                 latencyHint: 'playback',
-                lookAhead: 0.22,
-                updateInterval: 0.035,
+                lookAhead: 0.34,
+                updateInterval: 0.04,
             });
             Tone.setContext(playbackCtx);
         } catch (err) {
@@ -1210,31 +1214,310 @@
         return (isMobileAudioPlatform() && def.mobileUrls) ? def.mobileUrls : def.urls;
     }
 
+    /**
+     * Converts a decoded ToneAudioBuffer to an optimized mono native AudioBuffer for mobile playback:
+     * - Downmixes stereo -> mono (cuts Web Audio pitch-resampling CPU and RAM in half)
+     * - Trims ultra-long near-silent sample tails (4.5s piano / 3.2s harpsichord) with a smooth cosine fade
+     */
+    function optimizeBufferForMobile(audioBuffer, rawCtx, patchId) {
+        if (!audioBuffer || !rawCtx || typeof rawCtx.createBuffer !== 'function') return audioBuffer;
+        try {
+            const sr = audioBuffer.sampleRate || rawCtx.sampleRate || 44100;
+            const maxSec = patchId === 'harpsichord' ? 3.2 : 4.5;
+            const maxLen = Math.min(audioBuffer.length, Math.floor(sr * maxSec));
+            if (maxLen <= 0) return audioBuffer;
+
+            const mono = rawCtx.createBuffer(1, maxLen, sr);
+            const out = mono.getChannelData(0);
+            const numCh = audioBuffer.numberOfChannels || 1;
+
+            if (numCh === 1) {
+                const ch0 = audioBuffer.getChannelData(0);
+                out.set(ch0.subarray(0, maxLen));
+            } else {
+                const ch0 = audioBuffer.getChannelData(0);
+                const ch1 = audioBuffer.getChannelData(1);
+                for (let i = 0; i < maxLen; i++) {
+                    out[i] = 0.5 * (ch0[i] + ch1[i]);
+                }
+            }
+
+            // Apply smooth cosine tail fade if trimmed so held notes never click at buffer end
+            if (maxLen < audioBuffer.length) {
+                const fadeSamples = Math.min(maxLen, Math.floor(sr * (patchId === 'harpsichord' ? 0.08 : 0.12)));
+                const startIdx = maxLen - fadeSamples;
+                for (let i = 0; i < fadeSamples; i++) {
+                    const phase = i / fadeSamples;
+                    out[startIdx + i] *= 0.5 * (1 + Math.cos(Math.PI * phase));
+                }
+            }
+            return mono;
+        } catch (err) {
+            console.warn('[PYP] Mobile buffer optimization fallback:', err);
+            return audioBuffer;
+        }
+    }
+
+    function buildMobileRawBufferList(patchId, toneBuffers, liveUrls) {
+        const ctx = getToneContext();
+        const rawCtx = ctx && (ctx.rawContext || ctx._context);
+        if (!rawCtx || !toneBuffers || !liveUrls) return null;
+
+        const list = [];
+        for (const noteName of Object.keys(liveUrls)) {
+            if (!toneBuffers.has(noteName)) continue;
+            const tb = toneBuffers.get(noteName);
+            const nativeBuf = tb && typeof tb.get === 'function' ? tb.get() : tb;
+            if (!nativeBuf) continue;
+            const optBuf = optimizeBufferForMobile(nativeBuf, rawCtx, patchId);
+            list.push({
+                midi: noteNameToMidiNumber(noteName),
+                buffer: optBuf,
+            });
+        }
+        if (list.length === 0) return null;
+        list.sort((a, b) => a.midi - b.midi);
+        state.mobileRawBuffers[patchId] = list;
+        return list;
+    }
+
+    function pruneMobileActiveVoices(now) {
+        const pool = state.mobileActiveVoices;
+        if (!pool || pool.length === 0) return;
+        let writeIdx = 0;
+        for (let i = 0; i < pool.length; i++) {
+            const v = pool[i];
+            if (!v || v.stopped) continue;
+            if (v.releaseEnd > 0 && v.releaseEnd < now - 0.03) {
+                v.stopped = true;
+                continue;
+            }
+            pool[writeIdx++] = v;
+        }
+        pool.length = writeIdx;
+    }
+
+    function enforceMobileGlobalVoiceCap(rawCtx, now) {
+        pruneMobileActiveVoices(now);
+        const pool = state.mobileActiveVoices;
+        while (pool.length >= MOBILE_MAX_GLOBAL_VOICES) {
+            // Prefer stealing: (1) oldest already-releasing non-highlighted voice,
+            // (2) oldest non-highlighted voice, (3) oldest voice overall.
+            let victimIdx = -1;
+            for (let i = 0; i < pool.length; i++) {
+                const v = pool[i];
+                if (!v.isHighlighted && v.holdEnd > 0 && now >= v.holdEnd) {
+                    victimIdx = i;
+                    break;
+                }
+            }
+            if (victimIdx < 0) {
+                for (let i = 0; i < pool.length; i++) {
+                    if (!pool[i].isHighlighted) {
+                        victimIdx = i;
+                        break;
+                    }
+                }
+            }
+            if (victimIdx < 0) victimIdx = 0;
+
+            const victim = pool.splice(victimIdx, 1)[0];
+            if (victim && !victim.stopped) {
+                victim.stopped = true;
+                try {
+                    const t = Math.max(rawCtx.currentTime, now);
+                    victim.env.gain.cancelScheduledValues(t);
+                    victim.env.gain.setTargetAtTime(0.0001, t, 0.0055);
+                    victim.src.stop(t + 0.026);
+                } catch (_) { /* ignore */ }
+            }
+        }
+    }
+
+    /**
+     * Bare-metal native Web Audio sampler for mobile playback:
+     * - Reuses the exact high-quality Salamander Piano / VCSL Harpsichord samples (mono-optimized)
+     * - Creates only 1 AudioBufferSourceNode + 1 GainNode per note (zero Tone.Sampler wrapper/GC churn)
+     * - Shares a global 14-voice cap across all parts with smooth click-free voice stealing
+     */
+    function createMobileLiteSampler(part, sortedSamples, { attack = 0.007, release = 0.28, volumeDb = -2, destination }) {
+        const ctx = getToneContext();
+        const rawCtx = ctx && (ctx.rawContext || ctx._context);
+        if (!rawCtx || !sortedSamples || sortedSamples.length === 0 || !destination) return null;
+
+        const bus = rawCtx.createGain();
+        bus.gain.value = 1;
+        Tone.connect(bus, destination);
+
+        const baseLinearGain = Math.pow(10, (volumeDb || 0) / 20);
+        const attackSec = Math.max(0.004, attack);
+        const releaseSec = Math.max(0.04, release);
+        const ownVoices = new Set();
+
+        const pickNearestSample = (targetMidi) => {
+            let best = sortedSamples[0];
+            let bestDiff = Math.abs(targetMidi - best.midi);
+            for (let i = 1; i < sortedSamples.length; i++) {
+                const diff = Math.abs(targetMidi - sortedSamples[i].midi);
+                if (diff < bestDiff) {
+                    bestDiff = diff;
+                    best = sortedSamples[i];
+                } else if (sortedSamples[i].midi > targetMidi) {
+                    break;
+                }
+            }
+            return best;
+        };
+
+        const spawnVoice = (freqHz, durationSec, audioTime, velocity = 0.85, autoRelease = true) => {
+            const now = rawCtx.currentTime;
+            enforceMobileGlobalVoiceCap(rawCtx, now);
+
+            const targetMidi = 69 + 12 * Math.log2(Math.max(20, freqHz) / 440);
+            const sample = pickNearestSample(targetMidi);
+            const playbackRate = Math.pow(2, (targetMidi - sample.midi) / 12);
+
+            const startTime = Math.max(
+                now + 0.002,
+                (typeof audioTime === 'number' && Number.isFinite(audioTime)) ? audioTime : now + 0.002
+            );
+            const peakGain = Math.max(0.0005, Math.min(1.5, (typeof velocity === 'number' ? velocity : 0.85) * baseLinearGain));
+
+            const src = rawCtx.createBufferSource();
+            const env = rawCtx.createGain();
+            src.buffer = sample.buffer;
+            src.playbackRate.value = playbackRate;
+            src.connect(env);
+            env.connect(bus);
+
+            env.gain.setValueAtTime(0.0001, startTime);
+            env.gain.linearRampToValueAtTime(peakGain, startTime + attackSec);
+
+            const maxSampleSec = (sample.buffer.duration || 4.0) / Math.max(0.25, playbackRate);
+            let holdEnd = 0;
+            let releaseEnd = startTime + maxSampleSec;
+
+            if (autoRelease) {
+                holdEnd = Math.max(startTime + attackSec + 0.015, startTime + Math.max(0.04, durationSec || 0.25));
+                releaseEnd = Math.min(startTime + maxSampleSec, holdEnd + releaseSec);
+                const actualHoldEnd = Math.max(startTime + attackSec + 0.01, Math.min(holdEnd, releaseEnd - 0.02));
+                env.gain.setValueAtTime(peakGain, actualHoldEnd);
+                env.gain.exponentialRampToValueAtTime(0.0001, releaseEnd);
+                src.start(startTime);
+                src.stop(releaseEnd + 0.015);
+            } else {
+                src.start(startTime);
+                src.stop(startTime + maxSampleSec + 0.015);
+            }
+
+            const voice = {
+                src,
+                env,
+                freqHz,
+                partId: part ? part.id : null,
+                isHighlighted: Boolean(part && part.highlighted),
+                startTime,
+                holdEnd,
+                releaseEnd,
+                released: autoRelease,
+                stopped: false,
+            };
+
+            ownVoices.add(voice);
+            state.mobileActiveVoices.push(voice);
+
+            src.onended = () => {
+                voice.stopped = true;
+                ownVoices.delete(voice);
+                try { src.disconnect(); } catch (_) { /* ignore */ }
+                try { env.disconnect(); } catch (_) { /* ignore */ }
+            };
+            return voice;
+        };
+
+        const fadeOutVoice = (voice, time, fadeSec) => {
+            if (!voice || voice.stopped) return;
+            voice.stopped = true;
+            voice.released = true;
+            ownVoices.delete(voice);
+            try {
+                const now = rawCtx.currentTime;
+                const t = Math.max(now, (typeof time === 'number' && Number.isFinite(time)) ? time : now);
+                const dur = Math.max(0.008, fadeSec || 0.018);
+                voice.env.gain.cancelScheduledValues(t);
+                voice.env.gain.setTargetAtTime(0.0001, t, dur / 3.5);
+                voice.src.stop(t + dur + 0.012);
+            } catch (_) { /* ignore */ }
+        };
+
+        return {
+            isMobileLiteSampler: true,
+            triggerAttackRelease(freqHz, durationSec, audioTime, velocity = 0.85) {
+                spawnVoice(freqHz, durationSec, audioTime, velocity, true);
+            },
+            triggerAttack(freqHz, audioTime, velocity = 0.85) {
+                spawnVoice(freqHz, 0, audioTime, velocity, false);
+            },
+            triggerRelease(freqHz, audioTime) {
+                const targetFreq = Number(freqHz) || 0;
+                for (const v of Array.from(ownVoices)) {
+                    if (!v.stopped && !v.released && Math.abs(v.freqHz - targetFreq) < 0.75) {
+                        fadeOutVoice(v, audioTime, releaseSec);
+                    }
+                }
+            },
+            releaseAll(time, fadeOverrideSec) {
+                const fade = typeof fadeOverrideSec === 'number' ? fadeOverrideSec : 0.020;
+                for (const v of Array.from(ownVoices)) {
+                    fadeOutVoice(v, time, fade);
+                }
+                ownVoices.clear();
+            },
+            dispose() {
+                this.releaseAll(rawCtx.currentTime, 0.010);
+                try { bus.disconnect(); } catch (_) { /* ignore */ }
+            },
+        };
+    }
+
     function ensureMasterAudioChain() {
         initMobilePlaybackAudioContextOnce();
         if (state.masterGain) return;
 
-        // Zero-latency C1-continuous soft-saturation ceiling (linear up to +/-0.78, smooth tanh ceiling at +/-0.96)
-        // guarantees multi-part chord transients can NEVER exceed 0 dBFS and hard-clip/crack on Android AAudio.
-        state.masterSoftClipper = new Tone.WaveShaper((x) => {
-            const knee = 0.78;
-            const ceiling = 0.96;
-            const ax = Math.abs(x);
-            if (ax <= knee) return x;
-            const span = ceiling - knee;
-            const shaped = knee + span * Math.tanh((ax - knee) / span);
-            return x < 0 ? -shaped : shaped;
-        }, 4096).toDestination();
+        const isMob = isMobileAudioPlatform();
+        if (isMob) {
+            // Lean mobile master bus: skip heavy 4096-point WaveShaper table lookup and use
+            // generous headroom + a single fast native safety limiter/compressor to prevent mobile DSP glitches.
+            state.masterSoftClipper = null;
+            state.masterCompressor = new Tone.Compressor({
+                threshold: -12,
+                ratio: 8.0,
+                attack: 0.003,
+                release: 0.16,
+                knee: 8,
+            }).toDestination();
+        } else {
+            // Zero-latency C1-continuous soft-saturation ceiling (linear up to +/-0.78, smooth tanh ceiling at +/-0.96)
+            state.masterSoftClipper = new Tone.WaveShaper((x) => {
+                const knee = 0.78;
+                const ceiling = 0.96;
+                const ax = Math.abs(x);
+                if (ax <= knee) return x;
+                const span = ceiling - knee;
+                const shaped = knee + span * Math.tanh((ax - knee) / span);
+                return x < 0 ? -shaped : shaped;
+            }, 4096).toDestination();
 
-        state.masterCompressor = new Tone.Compressor({
-            threshold: -16,
-            ratio: 5.0,
-            attack: 0.0025,
-            release: 0.22,
-            knee: 12,
-        }).connect(state.masterSoftClipper);
+            state.masterCompressor = new Tone.Compressor({
+                threshold: -16,
+                ratio: 5.0,
+                attack: 0.0025,
+                release: 0.22,
+                knee: 12,
+            }).connect(state.masterSoftClipper);
+        }
 
-        const headroomScale = isMobileAudioPlatform() ? 0.72 : 0.85;
+        const headroomScale = isMob ? 0.70 : 0.85;
         state.masterGain = new Tone.Gain(state.masterMuted ? 0 : masterVolumeToGain(state.masterVolume) * headroomScale).connect(state.masterCompressor);
 
         state.metronomeGain = new Tone.Gain(0.45).connect(state.masterGain);
@@ -1279,6 +1562,9 @@
                         window.clearTimeout(timeoutId);
                         state.instrumentFailed[patchId] = false;
                         state.instrumentBuffers[patchId] = buffers;
+                        if (isMobileAudioPlatform()) {
+                            buildMobileRawBufferList(patchId, buffers, liveUrls);
+                        }
                         resolve(buffers);
                     }
                 },
@@ -1407,18 +1693,34 @@
         const liveUrls = getLiveSampleUrlsForPatch(def);
         const isMob = isMobileAudioPlatform();
         if (liveUrls && cachedBuffers && !state.instrumentFailed[patchId]) {
-            const bufferMap = {};
-            for (const noteName of Object.keys(liveUrls)) {
-                if (cachedBuffers.has(noteName)) {
-                    bufferMap[noteName] = cachedBuffers.get(noteName);
+            let builtLite = null;
+            if (isMob) {
+                const rawList = state.mobileRawBuffers[patchId] || buildMobileRawBufferList(patchId, cachedBuffers, liveUrls);
+                if (rawList && rawList.length > 0) {
+                    builtLite = createMobileLiteSampler(part, rawList, {
+                        attack: def.mobileAttack ?? 0.007,
+                        release: def.mobileRelease ?? 0.28,
+                        volumeDb: def.volumeDb ?? -2,
+                        destination: targetDest,
+                    });
                 }
             }
-            part.instrument = new Tone.Sampler({
-                urls: bufferMap,
-                attack: isMob ? (def.mobileAttack ?? 0.010) : (def.attack ?? 0.006),
-                release: isMob ? (def.mobileRelease ?? 0.28) : (def.release ?? 0.5),
-                volume: def.volumeDb ?? -2,
-            }).connect(targetDest);
+            if (builtLite) {
+                part.instrument = builtLite;
+            } else {
+                const bufferMap = {};
+                for (const noteName of Object.keys(liveUrls)) {
+                    if (cachedBuffers.has(noteName)) {
+                        bufferMap[noteName] = cachedBuffers.get(noteName);
+                    }
+                }
+                part.instrument = new Tone.Sampler({
+                    urls: bufferMap,
+                    attack: isMob ? (def.mobileAttack ?? 0.010) : (def.attack ?? 0.006),
+                    release: isMob ? (def.mobileRelease ?? 0.28) : (def.release ?? 0.5),
+                    volume: def.volumeDb ?? -2,
+                }).connect(targetDest);
+            }
             part._usingTemporaryFallback = false;
         } else {
             part.instrument = createFallbackSynth(def.synthFamily, targetDest);
@@ -1600,7 +1902,11 @@
 
             if (typeof inst.releaseAll === 'function') {
                 try {
-                    inst.releaseAll(time);
+                    if (inst.isMobileLiteSampler) {
+                        inst.releaseAll(time, fadeSec);
+                    } else {
+                        inst.releaseAll(time);
+                    }
                 } catch (_) {
                     try { inst.releaseAll(); } catch (__) { /* ignore */ }
                 }
@@ -1630,7 +1936,7 @@
     }
 
     function applyMasterVolume() {
-        const headroomScale = isMobileAudioPlatform() ? 0.72 : 0.85;
+        const headroomScale = isMobileAudioPlatform() ? 0.70 : 0.85;
         const gainVal = state.masterMuted ? 0 : masterVolumeToGain(state.masterVolume) * headroomScale;
         if (state.masterGain) {
             state.masterGain.gain.rampTo(gainVal, 0.02);
@@ -2137,7 +2443,7 @@
                     try {
                         const ctx = typeof Tone.getContext === 'function' ? Tone.getContext() : Tone.context;
                         if (ctx && typeof ctx.lookAhead === 'number') {
-                            ctx.lookAhead = isMob ? 0.22 : 0.08;
+                            ctx.lookAhead = isMob ? 0.34 : 0.08;
                         }
                     } catch (_) { /* ignore */ }
                     ensureMasterAudioChain();
@@ -5249,23 +5555,32 @@
         const barLabel = hasScore ? formatBarReadout(ticks) : 'Bar 1';
         const secName = (hasScore && state.isMobileScrubbing) ? getSectionBookmarkNameAtTicks(ticks) : '';
 
+        const isMobVp = isMobileViewport();
         for (const cfg of configs) {
             const root = document.getElementById(cfg.rootId);
             if (!root) continue;
             if (cfg.isFsOnly) {
-                root.hidden = !state.viewportFullscreen || !state.scoreLoaded || !isMobileViewport();
+                const shouldHide = !state.viewportFullscreen || !state.scoreLoaded || !isMobVp;
+                if (root.hidden !== shouldHide) root.hidden = shouldHide;
+                if (shouldHide) continue;
+            } else if (!isMobVp || state.viewportFullscreen) {
+                // Skip redundant DOM/CSS mutations on the hidden dock scrubber during fullscreen or desktop playback
+                if (state.isPlaying && !state.isMobileScrubbing) continue;
             }
             root.classList.toggle('is-disabled', !hasScore);
-            root.style.setProperty('--scrub-pct', `${pct.toFixed(3)}%`);
-            root.setAttribute('aria-valuemin', '1');
-            root.setAttribute('aria-valuemax', String(totalBars));
-            root.setAttribute('aria-valuenow', String(currBarNum));
-            root.setAttribute('aria-valuetext', barLabel);
-
-            const currEl = document.getElementById(cfg.currId);
+            root.style.setProperty('--scrub-pct', `${pct.toFixed(2)}%`);
+            if (root.getAttribute('aria-valuenow') !== String(currBarNum)) {
+                root.setAttribute('aria-valuemin', '1');
+                root.setAttribute('aria-valuemax', String(totalBars));
+                root.setAttribute('aria-valuenow', String(currBarNum));
+                root.setAttribute('aria-valuetext', barLabel);
+                const currEl = document.getElementById(cfg.currId);
+                if (currEl) currEl.textContent = String(currBarNum);
+            }
             const totalEl = document.getElementById(cfg.totalId);
-            if (currEl) currEl.textContent = String(currBarNum);
-            if (totalEl) totalEl.textContent = String(totalBars);
+            if (totalEl && totalEl.textContent !== String(totalBars)) {
+                totalEl.textContent = String(totalBars);
+            }
 
             if (root.classList.contains('is-scrubbing')) {
                 const zoneEl = document.getElementById(cfg.zoneId);
@@ -5300,18 +5615,21 @@
         const barLabel = formatBarReadout(ticks);
         const barChanged = barLabel !== state._lastTimelineBarLabel;
         const nowMs = performance.now();
-        // During 120Hz mobile playback, throttle range-slider & CSS custom-property mutations to ~18Hz unless the bar changed!
-        if (state.isPlaying && !state.isSliderDragging && !barChanged && state._lastTimelineDomMs && (nowMs - state._lastTimelineDomMs) < 55) {
+        // Throttle timeline DOM mutations during playback (~12Hz on mobile, ~18Hz on desktop) unless the bar changed
+        const throttleMs = isMobileAudioPlatform() ? 85 : 55;
+        if (state.isPlaying && !state.isSliderDragging && !barChanged && state._lastTimelineDomMs && (nowMs - state._lastTimelineDomMs) < throttleMs) {
             return;
         }
         state._lastTimelineDomMs = nowMs;
         state._lastTimelineBarLabel = barLabel;
 
-        if (dom.navigationSlider) {
-            dom.navigationSlider.value = String(Math.round(ticks));
-        }
-        if (dom.currentTimeDisplay && dom.currentTimeDisplay.textContent !== barLabel) {
-            dom.currentTimeDisplay.textContent = barLabel;
+        if (!state.isPlaying || !isMobileViewport()) {
+            if (dom.navigationSlider) {
+                dom.navigationSlider.value = String(Math.round(ticks));
+            }
+            if (dom.currentTimeDisplay && dom.currentTimeDisplay.textContent !== barLabel) {
+                dom.currentTimeDisplay.textContent = barLabel;
+            }
         }
         if (!state.isMobileScrubbing) {
             syncMobileBarScrubbers(ticks);
