@@ -4158,39 +4158,63 @@
     function getPageViewPadding() {
         const boxW = dom.scoreDisplayArea ? dom.scoreDisplayArea.clientWidth : window.innerWidth;
         if (boxW <= 540) {
-            // Narrow portrait mobile: give virtually full viewport width to wrapped music systems
-            return { left: 10, right: 10, isNarrowMobile: true };
+            // Narrow portrait mobile: symmetric compact margins, full width on every system
+            return { left: 10, right: 10, firstSystemIndentPx: 0, isNarrowMobile: true };
         }
         const isLandscapeMob = window.innerWidth <= 960 && window.innerHeight <= 500;
         if (isLandscapeMob || boxW <= 768) {
-            return { left: 176, right: 20, isNarrowMobile: false };
+            // Landscape mobile: symmetric margins; ONLY System 1 indents inside OSMD for part buttons!
+            return { left: 12, right: 12, firstSystemIndentPx: 168, isNarrowMobile: false };
         }
-        return { left: 174, right: 24, isNarrowMobile: false };
+        // Desktop: symmetric margins; ONLY System 1 indents inside OSMD so Systems 2+ use 100% page width!
+        return { left: 18, right: 18, firstSystemIndentPx: 174, isNarrowMobile: false };
     }
 
     function configureOsmdLayoutOptions(osmd) {
         if (!osmd) return;
         const isContinuous = Boolean(state.continuousScrollMode);
+        const pagePad = getPageViewPadding();
+        const useFirstSystemIndent = !isContinuous && pagePad.firstSystemIndentPx > 0;
+        const effZoom = getEffectiveOsmdZoom();
+
         osmd.setOptions({
             renderSingleHorizontalStaffline: isContinuous,
             newSystemFromXML: false,
             newPageFromXML: false,
             pageFormat: 'Endless',
+            drawPartNames: useFirstSystemIndent,
+            drawPartAbbreviations: false,
         });
         if (osmd.EngravingRules) {
             osmd.EngravingRules.RenderMeasureNumbers = false;
             osmd.EngravingRules.NewSystemAtXMLNewSystemAttribute = false;
             osmd.EngravingRules.NewPageAtXMLNewPageAttribute = false;
             // Allow long scores (>300 measures) on a single horizontal strip in Continuous View;
-            // in Page View wrap strictly to the visible container width with comfortable margins.
+            // in Page View wrap strictly to the visible container width with comfortable symmetric margins.
             osmd.EngravingRules.SheetMaximumWidth = isContinuous ? 500000 : 32767;
             if (!isContinuous) {
-                const { isNarrowMobile } = getPageViewPadding();
-                osmd.EngravingRules.PageLeftMargin = isNarrowMobile ? 0.5 : 1.0;
-                osmd.EngravingRules.PageRightMargin = isNarrowMobile ? 0.8 : 1.4;
-                osmd.EngravingRules.PageTopMargin = isNarrowMobile ? 2.2 : 1.8;
+                osmd.EngravingRules.PageLeftMargin = pagePad.isNarrowMobile ? 0.5 : 1.0;
+                osmd.EngravingRules.PageRightMargin = pagePad.isNarrowMobile ? 0.8 : 1.0;
+                osmd.EngravingRules.PageTopMargin = pagePad.isNarrowMobile ? 2.2 : 1.8;
                 osmd.EngravingRules.PageBottomMargin = 2.0;
+                if (useFirstSystemIndent) {
+                    // Indent ONLY System 1 for our interactive "Part + This is my part ->" pills;
+                    // Systems 2, 3, ... automatically start flush at the symmetric left page margin!
+                    osmd.EngravingRules.RenderPartNames = true;
+                    osmd.EngravingRules.RenderPartAbbreviations = false;
+                    osmd.EngravingRules.InstrumentLabelTextHeight = 0.001;
+                    osmd.EngravingRules.SystemLabelsRightMargin = pagePad.firstSystemIndentPx / (10 * Math.max(0.25, effZoom));
+                } else {
+                    osmd.EngravingRules.RenderPartNames = false;
+                    osmd.EngravingRules.RenderPartAbbreviations = false;
+                    osmd.EngravingRules.InstrumentLabelTextHeight = 2;
+                    osmd.EngravingRules.SystemLabelsRightMargin = 2;
+                }
             } else {
+                osmd.EngravingRules.RenderPartNames = false;
+                osmd.EngravingRules.RenderPartAbbreviations = false;
+                osmd.EngravingRules.InstrumentLabelTextHeight = 2;
+                osmd.EngravingRules.SystemLabelsRightMargin = 2;
                 osmd.EngravingRules.PageLeftMargin = 5;
                 osmd.EngravingRules.PageRightMargin = 5;
                 osmd.EngravingRules.PageTopMargin = 5;
@@ -9392,14 +9416,14 @@
 
         const frag = document.createDocumentFragment();
         const padLeft = state.continuousPadX || 0;
-        const minRightAnchorX = Math.max(4, 180 - padLeft);
+        const minRightAnchorX = state.continuousScrollMode ? Math.max(4, 180 - padLeft) : 4;
 
         for (const item of entries) {
             const { part, staffStartX, centerAnchorY, effScaleX } = item;
             const isHighlighted = Boolean(part.highlighted);
 
             // Position right in front of the beginning of the staff, vertically centered on the exact 5-line staff
-            const rightAnchorX = Math.max(minRightAnchorX, staffStartX - 6 * effScaleX);
+            const rightAnchorX = Math.max(minRightAnchorX, staffStartX - 8 * effScaleX);
 
             const isNarrowPageMode = !state.continuousScrollMode && getPageViewPadding().isNarrowMobile;
             const group = document.createElement('div');
