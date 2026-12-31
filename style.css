@@ -3114,7 +3114,7 @@ body.is-bar-slider-dragging *,
 .tour-overlay {
     position: fixed;
     inset: 0;
-    z-index: 200;
+    z-index: 1400;
     pointer-events: auto;
 }
 
@@ -3142,7 +3142,7 @@ body.is-bar-slider-dragging *,
     border: 2px solid var(--accent);
     box-shadow: 0 18px 40px rgba(15, 23, 42, 0.32);
     padding: 15px 16px 14px;
-    z-index: 202;
+    z-index: 1402;
     transition: top 0.24s cubic-bezier(0.22, 1, 0.36, 1),
         left 0.24s cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -3165,6 +3165,44 @@ body.is-bar-slider-dragging *,
     bottom: -21px;
     transform: rotate(180deg);
     animation: tour-bounce-down 1s ease-in-out infinite;
+}
+
+.tour-arrow.arrow-left {
+    left: -28px;
+    transform: rotate(-90deg);
+}
+
+.tour-arrow.arrow-right {
+    right: -28px;
+    transform: rotate(90deg);
+}
+
+.tour-arrow.arrow-none {
+    display: none;
+}
+
+@media (max-width: 768px), (max-height: 500px) {
+    .tour-popover {
+        width: min(336px, calc(100vw - 20px));
+        padding: 12px 14px 12px;
+    }
+
+    .tour-step-title {
+        font-size: 15.5px;
+        margin-bottom: 4px;
+    }
+
+    .tour-step-desc {
+        font-size: 12.5px;
+        line-height: 1.45;
+        margin-bottom: 11px;
+    }
+
+    .tour-nav-btn {
+        height: 36px;
+        padding: 0 16px;
+        font-size: 13px;
+    }
 }
 
 @keyframes tour-bounce-up {

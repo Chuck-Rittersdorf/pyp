@@ -12852,10 +12852,13 @@
     // ===========================================
 
     const TOUR_STORAGE_KEY = 'pyp_tour_invite_dismissed_v1';
+    const TOUR_DEMO_SCORE_PATH = 'Demo/tourdion_demo.musicxml';
     let tourActive = false;
     let tourStepIndex = 0;
-    let tourInjectedPreviewParts = false;
-    let tourSwipeDemoTimer = null;
+    let tourIsLoadingDemo = false;
+    let tourLoadedDemoScore = false;
+    let tourDemoHighlightedPartId = null;
+    let tourRepositionTimer = null;
 
     function isTourInviteDismissed() {
         try {
@@ -12873,108 +12876,197 @@
         if (banner) banner.hidden = true;
     }
 
-    function ensureTourPreviewPartCards() {
-        if (state.scoreLoaded || Object.keys(state.parts).length > 0) return;
-        const wrapper = dom.partControlsContentWrapper;
-        if (!wrapper) return;
+    function getFirstVocalPartIdForTour() {
+        const parts = Object.values(state.parts || {});
+        if (parts.length === 0) return null;
+        const vocal = parts.find((p) => !p.hidden && !p.defaultHidden && !p.isKeyboard && !/\b(harpsichord|continuo|piano|organ)\b/i.test(p.name || ''));
+        return (vocal || parts.find((p) => !p.hidden) || parts[0]).id;
+    }
 
-        tourInjectedPreviewParts = true;
-        if (window.PYP_UX && typeof window.PYP_UX.setMixerExpanded === 'function') {
-            window.PYP_UX.setMixerExpanded(true);
+    function ensureTourDemoPartHighlighted(shouldHighlight) {
+        if (!state.scoreLoaded) return;
+        const parts = Object.values(state.parts || {});
+        if (shouldHighlight) {
+            if (parts.some((p) => p.highlighted)) return;
+            const partId = getFirstVocalPartIdForTour();
+            if (partId) {
+                togglePartHighlight(partId);
+                tourDemoHighlightedPartId = partId;
+            }
+        } else if (tourDemoHighlightedPartId && state.parts[tourDemoHighlightedPartId]?.highlighted) {
+            togglePartHighlight(tourDemoHighlightedPartId);
+            tourDemoHighlightedPartId = null;
         }
+    }
 
-        const sampleParts = [
-            { name: 'Soprano', isVocal: true, highlighted: true, vol: 100 },
-            { name: 'Alto', isVocal: true, highlighted: false, vol: 70 },
-            { name: 'Tenor', isVocal: true, highlighted: false, vol: 70 },
-            { name: 'Bass', isVocal: true, highlighted: false, vol: 70 },
-            { name: 'Violin I', isVocal: false, highlighted: false, vol: 70 },
-            { name: 'Violin II', isVocal: false, highlighted: false, vol: 70 },
-            { name: 'Continuo', isVocal: false, highlighted: false, vol: 70 },
-        ];
-
-        wrapper.innerHTML = '';
-        if (dom.partCountBadge) {
-            dom.partCountBadge.textContent = String(sampleParts.length);
-            dom.partCountBadge.hidden = false;
-        }
-
-        const frag = document.createDocumentFragment();
-        sampleParts.forEach((sp, idx) => {
-            const card = document.createElement('div');
-            card.className = `part-control-entry${sp.highlighted ? ' is-highlighted' : ''}`;
-            if (idx === 0) card.id = 'tourPreviewFirstPartCard';
-            card.innerHTML = `
-                <div class="part-header-row">
-                    <div class="part-title-wrap">
-                        <span class="part-label">${sp.name}</span>
-                        ${sp.isVocal ? '<span class="part-role-tag">Vocal</span>' : ''}
-                    </div>
-                    <div class="part-btn-group">
-                        <button type="button" class="part-button mute-btn" tabindex="-1">M</button>
-                        <button type="button" class="part-button solo-btn" tabindex="-1">S</button>
-                        <button type="button" class="part-button highlight-btn${sp.highlighted ? ' active' : ''}" tabindex="-1">H</button>
-                        <button type="button" class="part-button center-btn${sp.highlighted ? ' active' : ''}" tabindex="-1">C</button>
-                        <button type="button" class="part-button visibility-btn" tabindex="-1">
-                            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
-                        </button>
-                    </div>
-                </div>
-                <div class="part-instrument-row">
-                    <select class="part-instrument-select" tabindex="-1"><option>Grand Piano</option><option>Smooth Wave</option></select>
-                </div>
-                <div class="part-volume-row">
-                    <input type="range" class="part-volume-slider" min="0" max="100" value="${sp.vol}" tabindex="-1">
-                    <span class="part-vol-value">${sp.vol}%</span>
-                </div>
-            `;
-            frag.appendChild(card);
+    function getVisibleFirstStaffMyPartBtn() {
+        const box = dom.scoreDisplayArea;
+        if (!box) return null;
+        const btns = Array.from(box.querySelectorAll('.staff-my-part-btn'));
+        if (btns.length === 0) return null;
+        const cr = box.getBoundingClientRect();
+        const fullyVisibleBtn = btns.find((b) => {
+            const r = b.getBoundingClientRect();
+            return r.width > 0 && r.height > 0
+                && r.top >= cr.top + 4 && r.bottom <= cr.bottom - 4
+                && r.left >= cr.left + 4 && r.right <= cr.right - 4;
         });
-        wrapper.appendChild(frag);
+        if (fullyVisibleBtn) return fullyVisibleBtn;
+        const partialBtn = btns.find((b) => {
+            const r = b.getBoundingClientRect();
+            return r.width > 0 && r.height > 0 && r.bottom > cr.top && r.top < cr.bottom && r.right > 0 && r.left < window.innerWidth;
+        });
+        return partialBtn || btns[0];
     }
 
-    function cleanupTourPreviewPartCards() {
-        if (tourSwipeDemoTimer) {
-            window.clearInterval(tourSwipeDemoTimer);
-            tourSwipeDemoTimer = null;
-        }
-        const swipePill = document.getElementById('tourSwipeHintPill');
-        if (swipePill) swipePill.hidden = true;
-
-        if (!tourInjectedPreviewParts) return;
-        tourInjectedPreviewParts = false;
-        if (!state.scoreLoaded && Object.keys(state.parts).length === 0) {
-            renderPartMixerUI();
+    function scrollScoreStartIntoViewForTour() {
+        const box = dom.scoreDisplayArea;
+        if (!box) return;
+        box.scrollLeft = 0;
+        box.scrollTop = 0;
+        renderStaffStartPartPointers();
+        const firstBtn = box.querySelector('.staff-my-part-btn');
+        if (firstBtn) {
+            const br = firstBtn.getBoundingClientRect();
+            const cr = box.getBoundingClientRect();
+            if (br.left < cr.left + 8) {
+                box.scrollLeft = Math.max(0, box.scrollLeft - (cr.left + 12 - br.left));
+            } else if (br.right > cr.right - 8) {
+                box.scrollLeft = Math.max(0, box.scrollLeft + (br.right - (cr.right - 12)));
+            }
+            if (br.top < cr.top + 8) {
+                box.scrollTop = Math.max(0, box.scrollTop - (cr.top + 12 - br.top));
+            } else if (br.bottom > cr.bottom - 8) {
+                box.scrollTop = Math.max(0, box.scrollTop + (br.bottom - (cr.bottom - 12)));
+            }
         }
     }
 
-    function getTourSteps() {
+    async function loadTourDemoScoreIfNeeded() {
+        if (state.scoreLoaded) {
+            tourLoadedDemoScore = false;
+            return true;
+        }
+        try {
+            const resp = await fetch(TOUR_DEMO_SCORE_PATH, { cache: 'no-cache' });
+            if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+            const xmlText = await resp.text();
+            await loadMusicXMLContent(xmlText, 'Tourdion (Demo)', 'tourdion_demo');
+            if (state.scoreLoaded) {
+                tourLoadedDemoScore = true;
+                return true;
+            }
+        } catch (err) {
+            console.warn('[PYP] Could not fetch Demo/tourdion_demo.musicxml directly, trying bundled fallback:', err);
+        }
+
+        // Offline file:// fallback: load first bundled score if available
+        const entries = getScoresFolderEntries();
+        const bundled = entries.find((e) => Boolean(e.base64));
+        if (bundled) {
+            await loadScoreFromScoresFolder(bundled.fileName);
+            if (state.scoreLoaded) {
+                tourLoadedDemoScore = true;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    function getMobileTourSteps() {
         return [
             {
-                title: '1. Choose or Open a Score',
-                desc: 'Select a score directly from the Scores list, or click Open to load any MusicXML (.mxl, .musicxml, .xml) file from your device.',
-                getTarget: () => document.getElementById('welcomeScoresFolderSection') || document.getElementById('scoresFolderSelect') || dom.loadScoreButton,
+                title: '1. Pick Your Voice',
+                desc: 'Tap "This is my part →" beside your staff. PYP highlights your line in yellow, centers it on screen, boosts your volume, and lowers the other voices.',
+                onEnter: () => {
+                    closeMobileSheets();
+                    ensureTourDemoPartHighlighted(false);
+                    scrollScoreStartIntoViewForTour();
+                },
+                getTarget: () => getVisibleFirstStaffMyPartBtn() || dom.scoreDisplayArea,
             },
             {
-                title: '2. Playback, Bar Loop & Metronome',
-                desc: 'Play or pause (Space), step backward/forward bar by bar, toggle an A–B Bar Loop (L) to practice tricky sections, or switch on the Metronome (M).',
+                title: '2. Your Part Controls',
+                desc: 'Once you pick a voice, this panel unlocks your focused controls: adjust your volume, balance the rest of the choir, switch parts, or turn on Auto-skip rests.',
+                onEnter: () => {
+                    closeMobileSheets();
+                    ensureTourDemoPartHighlighted(true);
+                },
+                getTarget: () => document.getElementById('mobilePartPanelBtn') || document.getElementById('mobileThumbBar'),
+            },
+            {
+                title: '3. Tempo, Loops & Settings',
+                desc: 'Tap Controls to adjust Tempo live, set an A–B practice loop, toggle the Metronome, switch 440Hz / 415Hz Baroque pitch, or zoom the score.',
+                onEnter: () => {
+                    closeMobileSheets();
+                },
+                getTarget: () => document.getElementById('mobileControlsPanelBtn') || document.getElementById('mobileThumbBar'),
+            },
+            {
+                title: '4. Swipe to Any Bar',
+                desc: 'Slide your finger along the bottom bar scrubber to jump straight to any measure—or tap any note directly on the score to hear its pitch and start there.',
+                onEnter: () => {
+                    closeMobileSheets();
+                },
+                getTarget: () => document.getElementById('mobileDockScrubber') || document.getElementById('mobileThumbBar'),
+            },
+            {
+                title: '5. Scores & Sections',
+                desc: 'Tap the top bar to switch between loaded scores or jump straight to section bookmarks (like Section 1 & Section 2 in this Tourdion demo).',
+                onEnter: () => {
+                    closeMobileSheets();
+                    syncMobileQuickNavPills();
+                },
+                getTarget: () => {
+                    const group = document.getElementById('mobileTopQuickNav');
+                    if (group && !group.hidden && group.getBoundingClientRect().width > 0) return group;
+                    const sec = document.getElementById('mobileQuickSectionBtn');
+                    if (sec && !sec.hidden && sec.getBoundingClientRect().width > 0) return sec;
+                    return document.getElementById('mobileQuickFileBtn') || document.getElementById('mobileTopBar');
+                },
+            },
+            {
+                title: '6. Play & Full Screen',
+                desc: 'Tap Play on the right to start rehearsing, and use Full at the top (or rotate your phone to landscape) for the widest score view. Try pressing Play on Tourdion now!',
+                onEnter: () => {
+                    closeMobileSheets();
+                },
+                getTarget: () => document.getElementById('mobilePlayPauseBtn') || document.getElementById('mobileThumbBar'),
+            },
+        ];
+    }
+
+    function getDesktopTourSteps() {
+        return [
+            {
+                title: '1. Pick Your Voice',
+                desc: 'Click "This is my part →" beside your staff to highlight it in yellow, center it on screen, boost your voice, and balance the rest of the choir.',
+                onEnter: () => {
+                    ensureTourDemoPartHighlighted(false);
+                    scrollScoreStartIntoViewForTour();
+                },
+                getTarget: () => getVisibleFirstStaffMyPartBtn() || dom.scoreDisplayArea,
+            },
+            {
+                title: '2. Playback, Loops & Auto-Skip',
+                desc: 'Play or pause (Space), step bar by bar, toggle an A–B loop (L) or Shift+Click notes/bars to loop a phrase, switch on the Metronome (M), or Auto-skip long rests.',
                 getTarget: () => document.querySelector('.toolbar-center'),
             },
             {
-                title: '3. Click Notes & Scrub by Bar',
-                desc: 'Click any note in the sheet music to hear its pitch and play from that exact beat, or drag this Bar Timeline slider to jump to any bar.',
+                title: '3. Bar Timeline & Section Bookmarks',
+                desc: 'Drag the bar slider knob to scrub smoothly with the bar number shown right inside the knob, click any note to hear its pitch, or jump via section bookmarks above the score.',
                 getTarget: () => document.querySelector('.timeline-row'),
             },
             {
-                title: '4. Live Tempo & Instrument Sounds',
-                desc: 'Adjust playback Tempo from 25% to 200% live without stopping, and choose between Grand Piano and Smooth Wave (a clear sustained tone for singing).',
+                title: '4. Live Tempo & Instruments',
+                desc: 'Adjust Tempo from 25% to 200% live without stopping, control Master Volume, and switch between Grand Piano, Harpsichord, and Smooth Wave.',
                 getTarget: () => document.querySelector('.tempo-pill') || document.querySelector('.audio-controls-row'),
             },
             {
-                title: '5. Highlight (H), Center (C), Mute (M), Solo (S) & Hide (👁)',
-                desc: 'Tap H (Highlight) to mark your staff in yellow and set its volume to 100% (others to 70%). Tap C (Center) to lock your staff in the vertical center of the screen, M to mute, S to solo, or the Eye icon to hide staves.',
+                title: '5. Part Mixer & MP3 Export',
+                desc: 'Fine-tune every part with Mute (M), Solo (S), Highlight (H), Center (C), Hide, individual volumes, and one-click MP3 export for your voice.',
                 onEnter: () => {
-                    ensureTourPreviewPartCards();
+                    ensureTourDemoPartHighlighted(true);
                     if (window.PYP_UX && typeof window.PYP_UX.setMixerExpanded === 'function') {
                         window.PYP_UX.setMixerExpanded(true);
                     }
@@ -12985,35 +13077,15 @@
                 getTarget: () => document.querySelector('.part-control-entry') || dom.partControlsContentWrapper,
             },
             {
-                title: '6. Swipe Sideways for More Parts!',
-                desc: 'Important on mobile & multi-part scores: not all parts fit on screen at once—extra parts are off-screen to the right. Swipe left and right across the part cards to reach every part!',
-                isSwipeStep: true,
-                onEnter: () => {
-                    ensureTourPreviewPartCards();
-                    if (window.PYP_UX && typeof window.PYP_UX.setMixerExpanded === 'function') {
-                        window.PYP_UX.setMixerExpanded(true);
-                    }
-                    const wrapper = dom.partControlsContentWrapper;
-                    if (wrapper) {
-                        let dir = 1;
-                        wrapper.scrollTo({ left: Math.min(180, wrapper.scrollWidth - wrapper.clientWidth), behavior: 'smooth' });
-                        tourSwipeDemoTimer = window.setInterval(() => {
-                            if (!wrapper) return;
-                            const maxScroll = Math.max(0, wrapper.scrollWidth - wrapper.clientWidth);
-                            const targetX = dir > 0 ? Math.min(200, maxScroll) : 0;
-                            wrapper.scrollTo({ left: targetX, behavior: 'smooth' });
-                            dir *= -1;
-                        }, 1500);
-                    }
-                },
-                getTarget: () => dom.partControlsContentWrapper || document.getElementById('partControlsBar'),
-            },
-            {
-                title: '7. View Mode, Zoom, Pitch & Home',
-                desc: 'Switch between smooth Continuous panning and Page view, zoom in/out, toggle 440Hz / 415Hz Baroque pitch, and click the PYP logo on the top-left anytime to return to the home screen.',
-                getTarget: () => document.querySelector('.toolbar-right') || dom.brandHomeBtn,
+                title: '6. Open Scores, Folders & Batch MP3s',
+                desc: 'Open single MusicXML/MIDI files, upload a whole Folder as a playlist, export All MP3s at once, or click the p y p logo anytime to return home. Try playing Tourdion now!',
+                getTarget: () => document.querySelector('.toolbar-left') || dom.loadScoreButton,
             },
         ];
+    }
+
+    function getTourSteps() {
+        return isMobileViewport() ? getMobileTourSteps() : getDesktopTourSteps();
     }
 
     function positionTourStep() {
@@ -13034,6 +13106,7 @@
         const nextBtn = document.getElementById('tourNextBtn');
 
         if (!overlay || !spotlight || !popover || !arrow) return;
+        if (swipePill) swipePill.hidden = true;
 
         badgeEl.textContent = `Step ${tourStepIndex + 1} of ${steps.length}`;
         titleEl.textContent = step.title;
@@ -13048,64 +13121,78 @@
 
         let rect = target ? target.getBoundingClientRect() : null;
         if (!rect || (rect.width === 0 && rect.height === 0)) {
-            rect = { top: vh * 0.4, left: vw * 0.3, width: vw * 0.4, height: 60, bottom: vh * 0.4 + 60, right: vw * 0.7 };
+            rect = { top: vh * 0.4, left: vw * 0.3, width: vw * 0.4, height: 52, bottom: vh * 0.4 + 52, right: vw * 0.7 };
         }
 
-        const spotTop = Math.max(4, rect.top - pad);
-        const spotLeft = Math.max(4, rect.left - pad);
-        const spotWidth = Math.min(vw - spotLeft - 4, rect.width + pad * 2);
-        const spotHeight = Math.min(vh - spotTop - 4, rect.height + pad * 2);
+        const spotTop = Math.max(4, Math.min(vh - 20, rect.top - pad));
+        const spotLeft = Math.max(4, Math.min(vw - 20, rect.left - pad));
+        const spotWidth = Math.max(24, Math.min(vw - spotLeft - 4, rect.width + pad * 2));
+        const spotHeight = Math.max(24, Math.min(vh - spotTop - 4, rect.height + pad * 2));
 
         spotlight.style.top = `${spotTop}px`;
         spotlight.style.left = `${spotLeft}px`;
         spotlight.style.width = `${spotWidth}px`;
         spotlight.style.height = `${spotHeight}px`;
 
-        // Show animated swipe badge right on the Part Mixer row during Step 6
-        if (swipePill) {
-            if (step.isSwipeStep) {
-                swipePill.hidden = false;
-                swipePill.style.left = `${spotLeft + spotWidth * 0.5}px`;
-                swipePill.style.top = `${Math.max(12, spotTop + spotHeight * 0.5 - 16)}px`;
-            } else {
-                swipePill.hidden = true;
-            }
-        }
-
-        // Measure popover dimensions
+        // Measure popover AFTER text is updated
         const popRect = popover.getBoundingClientRect();
-        const popW = popRect.width || Math.min(340, vw - 24);
-        const popH = popRect.height || 180;
+        const popW = popRect.width || Math.min(336, vw - 20);
+        const popH = popRect.height || 170;
+        const margin = 10;
 
         const targetCenterX = spotLeft + spotWidth * 0.5;
+        const targetCenterY = spotTop + spotHeight * 0.5;
         const spaceAbove = spotTop;
         const spaceBelow = vh - (spotTop + spotHeight);
-
-        // Place popover below target if target is in top half or more room below; otherwise place above target
-        const placeBelow = spaceBelow >= popH + 28 || spaceBelow > spaceAbove;
+        const spaceRight = vw - (spotLeft + spotWidth);
+        const spaceLeft = spotLeft;
 
         let popTop;
-        if (placeBelow) {
-            popTop = Math.min(vh - popH - 12, spotTop + spotHeight + 22);
+        let popLeft;
+
+        // Reset arrow inline offsets
+        arrow.style.left = '';
+        arrow.style.right = '';
+        arrow.style.top = '';
+        arrow.style.bottom = '';
+
+        if (spaceBelow >= popH + 22) {
+            popTop = Math.min(vh - popH - margin, spotTop + spotHeight + 18);
+            popLeft = Math.max(margin, Math.min(vw - popW - margin, targetCenterX - popW * 0.5));
             arrow.className = 'tour-arrow arrow-top';
-        } else {
-            popTop = Math.max(12, spotTop - popH - 22);
+            arrow.style.left = `${Math.round(Math.max(16, Math.min(popW - 52, targetCenterX - popLeft - 18)))}px`;
+        } else if (spaceAbove >= popH + 22) {
+            popTop = Math.max(margin, spotTop - popH - 18);
+            popLeft = Math.max(margin, Math.min(vw - popW - margin, targetCenterX - popW * 0.5));
             arrow.className = 'tour-arrow arrow-bottom';
+            arrow.style.left = `${Math.round(Math.max(16, Math.min(popW - 52, targetCenterX - popLeft - 18)))}px`;
+        } else if (spaceRight >= popW + 22) {
+            popLeft = Math.min(vw - popW - margin, spotLeft + spotWidth + 18);
+            popTop = Math.max(margin, Math.min(vh - popH - margin, targetCenterY - popH * 0.5));
+            arrow.className = 'tour-arrow arrow-left';
+            arrow.style.top = `${Math.round(Math.max(16, Math.min(popH - 38, targetCenterY - popTop - 11)))}px`;
+        } else if (spaceLeft >= popW + 22) {
+            popLeft = Math.max(margin, spotLeft - popW - 18);
+            popTop = Math.max(margin, Math.min(vh - popH - margin, targetCenterY - popH * 0.5));
+            arrow.className = 'tour-arrow arrow-right';
+            arrow.style.top = `${Math.round(Math.max(16, Math.min(popH - 38, targetCenterY - popTop - 11)))}px`;
+        } else {
+            // Very tight viewport fallback: place on the larger vertical side and clamp inside viewport
+            popTop = spaceBelow >= spaceAbove
+                ? Math.max(margin, Math.min(vh - popH - margin, spotTop + spotHeight + 10))
+                : Math.max(margin, spotTop - popH - 10);
+            popLeft = Math.max(margin, Math.min(vw - popW - margin, targetCenterX - popW * 0.5));
+            arrow.className = 'tour-arrow arrow-none';
         }
 
-        const popLeft = Math.max(12, Math.min(vw - popW - 12, targetCenterX - popW * 0.5));
         popover.style.top = `${Math.round(popTop)}px`;
         popover.style.left = `${Math.round(popLeft)}px`;
-
-        // Aim arrow directly at targetCenterX
-        const arrowLeft = Math.max(16, Math.min(popW - 52, targetCenterX - popLeft - 18));
-        arrow.style.left = `${Math.round(arrowLeft)}px`;
     }
 
     function goToTourStep(newIndex) {
-        if (tourSwipeDemoTimer) {
-            window.clearInterval(tourSwipeDemoTimer);
-            tourSwipeDemoTimer = null;
+        if (tourRepositionTimer) {
+            window.clearTimeout(tourRepositionTimer);
+            tourRepositionTimer = null;
         }
         const steps = getTourSteps();
         if (newIndex < 0 || newIndex >= steps.length) {
@@ -13117,25 +13204,69 @@
         if (typeof step.onEnter === 'function') {
             step.onEnter();
         }
+        positionTourStep();
         requestAnimationFrame(() => {
-            positionTourStep();
+            if (tourActive) positionTourStep();
         });
+        // Re-sync once after any staff highlight / scroll / layout settle
+        tourRepositionTimer = window.setTimeout(() => {
+            tourRepositionTimer = null;
+            if (tourActive) positionTourStep();
+        }, 160);
     }
 
-    function startGuidedTour() {
+    async function startGuidedTour() {
+        if (tourIsLoadingDemo) return;
         setTourInviteDismissed();
         const overlay = document.getElementById('tourOverlay');
         if (!overlay) return;
+
+        // Exit viewport full screen if active so mobile/desktop chrome targets are visible
+        if (state.viewportFullscreen && dom.viewportFullscreenBtn) {
+            dom.viewportFullscreenBtn.click();
+        }
+        closeMobileSheets();
+
+        const startBtn = document.getElementById('welcomeStartTourBtn');
+        const prevBtnHtml = startBtn ? startBtn.innerHTML : null;
+        if (!state.scoreLoaded) {
+            tourIsLoadingDemo = true;
+            if (startBtn) {
+                startBtn.disabled = true;
+                startBtn.textContent = 'Loading Demo…';
+            }
+            try {
+                await loadTourDemoScoreIfNeeded();
+            } finally {
+                tourIsLoadingDemo = false;
+                if (startBtn) {
+                    startBtn.disabled = false;
+                    if (prevBtnHtml !== null) startBtn.innerHTML = prevBtnHtml;
+                }
+            }
+        }
+
+        // Keep the full-screen prompt banner out of the way during the guided walkthrough
+        state.mobileFsBannerDismissed = true;
+        syncMobileUI();
+        syncMobileQuickNavPills();
+
+        tourDemoHighlightedPartId = null;
         tourActive = true;
         overlay.hidden = false;
         goToTourStep(0);
     }
 
     function endGuidedTour() {
+        if (tourRepositionTimer) {
+            window.clearTimeout(tourRepositionTimer);
+            tourRepositionTimer = null;
+        }
         tourActive = false;
         const overlay = document.getElementById('tourOverlay');
         if (overlay) overlay.hidden = true;
-        cleanupTourPreviewPartCards();
+        const swipePill = document.getElementById('tourSwipeHintPill');
+        if (swipePill) swipePill.hidden = true;
         setTourInviteDismissed();
     }
 
@@ -13155,7 +13286,11 @@
         }
 
         window.addEventListener('resize', () => {
-            if (tourActive) positionTourStep();
+            if (tourActive) {
+                const steps = getTourSteps();
+                if (tourStepIndex >= steps.length) tourStepIndex = steps.length - 1;
+                positionTourStep();
+            }
         });
 
         document.addEventListener('keydown', (e) => {
@@ -13172,7 +13307,6 @@
             }
         });
     }
-
     // ===========================================
     // EVENT LISTENERS
     // ===========================================
