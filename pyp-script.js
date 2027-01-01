@@ -4786,6 +4786,7 @@
                 state._lastCursorTopY = curr.y;
             }
         }
+        syncCursorAttachedSkipBadgesX(interpX);
 
         if (state.continuousScrollMode) {
 
@@ -7209,13 +7210,22 @@
             });
         }
 
-        const targetStaffIndices = new Set([0]);
+        const highlightedOrCenteredStaffs = [];
         for (let sIdx = 0; sIdx < staffIndexToPartId.length; sIdx++) {
             const pid = staffIndexToPartId[sIdx];
             const p = state.parts[pid];
             if (p && !p.hidden && (p.highlighted || p.centered)) {
-                targetStaffIndices.add(sIdx);
+                highlightedOrCenteredStaffs.push(sIdx);
             }
+        }
+        const targetStaffIndices = new Set();
+        if (highlightedOrCenteredStaffs.length > 0) {
+            highlightedOrCenteredStaffs.forEach((sIdx) => targetStaffIndices.add(sIdx));
+        } else {
+            // When no part is highlighted, render the skip badge on EVERY visible part's staff
+            // so it remains visible even when the user is zoomed in on lower voices (Alto, Tenor, Bass).
+            partIdToFirstStaffIdx.forEach((sIdx) => targetStaffIndices.add(sIdx));
+            if (targetStaffIndices.size === 0) targetStaffIndices.add(0);
         }
 
         // Precompute runs of 3+ consecutive empty bars for any highlighted visible part
@@ -7292,20 +7302,46 @@
             const firstBeatStepIdx = getStepIndexAtTicks(targetBar.startTicks);
             const firstBeatStep = state.cursorSteps[firstBeatStepIdx];
 
+            const getMapperForMulti = buildPageCoordinateMappers(inner, effZoom);
+            const trackElForMulti = box ? box.querySelector('.osmd-score-track') : null;
+            const trackPadTopMulti = trackElForMulti ? (parseFloat(trackElForMulti.style.paddingTop) || 0) : 0;
+            const minTopMultiPx = Math.max(0, 22 - trackPadTopMulti);
+
             for (const sIdx of targetStaffIndices) {
                 const targetGm = targetCol[sIdx];
                 if (!targetGm || targetGm.isReducedToMultiRest) continue;
 
+                let pageIdx = 0;
+                const pages = osmd.GraphicSheet?.MusicPages;
+                const parentSystem = targetGm.parentMusicSystem || targetGm.ParentMusicSystem;
+                if (Array.isArray(pages) && parentSystem) {
+                    for (let p = 0; p < pages.length; p++) {
+                        if (Array.isArray(pages[p]?.MusicSystems) && pages[p].MusicSystems.includes(parentSystem)) {
+                            pageIdx = p;
+                            break;
+                        }
+                    }
+                }
+                const mapper = getMapperForMulti(pageIdx);
                 const absPos = targetGm.PositionAndShape?.AbsolutePosition;
                 const size = targetGm.PositionAndShape?.Size;
                 if (!absPos || !size || !(size.width > 0.01) || typeof absPos.x !== 'number' || typeof absPos.y !== 'number') continue;
 
-                const barLeftPx = absPos.x * unitToPx;
-                const insetLeft = Math.min((size.width * unitToPx) * 0.12, 14 * effZoom);
+                const barLeftPx = mapper.osmdToLocalX(absPos.x);
+                const insetLeft = Math.min((size.width * (mapper.unitToPxX || unitToPx)) * 0.12, 14 * effZoom);
                 const firstBeatX = (firstBeatStep && firstBeatStep.measureIndex === targetMeasureIdx && firstBeatStep.x >= barLeftPx - 4)
                     ? firstBeatStep.x
                     : (barLeftPx + insetLeft);
-                const anchorY = Math.max(14, (absPos.y - 0.7) * unitToPx);
+
+                let staffTopPx = null;
+                if (targetGm.stave && typeof targetGm.stave.getYForLine === 'function') {
+                    const y0 = targetGm.stave.getYForLine(0);
+                    if (Number.isFinite(y0)) staffTopPx = mapper.vfToLocalY(y0);
+                }
+                if (staffTopPx === null) {
+                    staffTopPx = mapper.osmdToLocalY(absPos.y);
+                }
+                const anchorY = Math.max(minTopMultiPx, staffTopPx - 1.15 * (mapper.unitToPxY || unitToPx));
 
                 const btn = document.createElement('button');
                 btn.type = 'button';
@@ -7313,6 +7349,7 @@
                 btn.dataset.restStartMeasure = String(mIdx);
                 btn.dataset.restEndMeasure = String(mIdx + multiRestCount - 1);
                 btn.dataset.targetMeasure = String(targetMeasureIdx);
+                btn.dataset.barLeftPx = firstBeatX.toFixed(1);
                 btn.hidden = true;
                 btn.title = `Skip ${multiRestCount}-bar rest directly to beat 1 of Bar ${targetBar.barNumber}`;
                 btn.style.left = `${firstBeatX.toFixed(1)}px`;
@@ -7469,26 +7506,57 @@
      *   and hides competing multi-rest skip badges that would stop earlier than its continuation.
      * - Otherwise shows the regular compactified multi-measure rest "Click to skip ahead ↓" badge.
      */
+    function shouldAttachSkipBadgesToCursor() {
+        if (!state.continuousScrollMode) return false;
+        // Keep bar-anchored positioning in mobile landscape mode (and in Page View)
+        const isMobileLandscape = window.innerWidth <= 960 && window.innerHeight <= 500;
+        return !isMobileLandscape;
+    }
+
+    function syncCursorAttachedSkipBadgesX(interpX) {
+        const btns = state._cursorAttachedSkipBtns;
+        if (!btns || btns.length === 0) return;
+        const xStr = `${(interpX + 8).toFixed(2)}px`;
+        for (let i = 0; i < btns.length; i++) {
+            const btn = btns[i];
+            if (btn && !btn.hidden) {
+                btn.style.left = xStr;
+            }
+        }
+    }
+
     function updateActiveMultiRestSkipVisibility(force = false) {
         const box = dom.scoreDisplayArea;
-        if (!box || !state.scoreLoaded || !state.cursorSteps.length) return;
+        if (!box || !state.scoreLoaded || !state.cursorSteps.length) {
+            state._cursorAttachedSkipBtns = [];
+            return;
+        }
 
         const currStep = state.cursorSteps[state.currentStepIndex] || state.cursorSteps[0];
         const currMeasureIdx = currStep ? currStep.measureIndex : -1;
-        if (!force && state.lastSkipBadgeMeasureIdx === currMeasureIdx) return;
+        const attachToCursor = shouldAttachSkipBadgesToCursor();
+        if (!force && state.lastSkipBadgeMeasureIdx === currMeasureIdx && state._lastSkipAttachMode === attachToCursor) return;
         state.lastSkipBadgeMeasureIdx = currMeasureIdx;
+        state._lastSkipAttachMode = attachToCursor;
 
         const layer = box.querySelector('.multirest-skip-layer');
-        if (!layer) return;
+        if (!layer) {
+            state._cursorAttachedSkipBtns = [];
+            return;
+        }
 
         const activeRun = getActiveHighlightedRestRun();
         const hasHighlightedPart = Object.values(state.parts).some((p) => p && p.highlighted && !p.hidden);
         const suppressLabelsForAutoSkip = Boolean(state.autoSkipRestsEnabled && hasHighlightedPart);
+        const liveTicks = state.isPlaying ? state.smoothTicks : state.currentTicks;
+        const liveCursorX = getInterpolatedCursorX(liveTicks);
+        const cursorAttachedList = [];
 
         const buttons = layer.querySelectorAll('.multirest-skip-btn:not(.highlighted-rest-skip-btn)');
         buttons.forEach((btn) => {
             if (suppressLabelsForAutoSkip) {
                 btn.hidden = true;
+                btn.classList.remove('cursor-attached');
                 return;
             }
             if (activeRun) {
@@ -7496,6 +7564,7 @@
                 // Avoid showing a duplicate/earlier tutti multi-rest button when the highlighted-part skip takes over
                 if (!Number.isNaN(targetM) && targetM <= activeRun.targetM) {
                     btn.hidden = true;
+                    btn.classList.remove('cursor-attached');
                     return;
                 }
             }
@@ -7503,17 +7572,33 @@
             const endM = parseInt(btn.dataset.restEndMeasure, 10);
             const isCursorInsideRest = currMeasureIdx >= startM && currMeasureIdx <= endM;
             btn.hidden = !isCursorInsideRest;
+            if (isCursorInsideRest) {
+                if (attachToCursor) {
+                    btn.classList.add('cursor-attached');
+                    btn.style.left = `${(liveCursorX + 8).toFixed(2)}px`;
+                    cursorAttachedList.push(btn);
+                } else {
+                    btn.classList.remove('cursor-attached');
+                    if (btn.dataset.barLeftPx) {
+                        btn.style.left = `${btn.dataset.barLeftPx}px`;
+                    }
+                }
+            } else {
+                btn.classList.remove('cursor-attached');
+            }
         });
 
         const hlBtn = layer.querySelector('.highlighted-rest-skip-btn');
         if (hlBtn) {
             if (!activeRun || suppressLabelsForAutoSkip) {
                 hlBtn.hidden = true;
+                hlBtn.classList.remove('cursor-attached');
                 hlBtn._activeRun = null;
             } else {
                 const anchor = getHighlightedRestBadgeAnchor(activeRun, currMeasureIdx);
                 if (!anchor) {
                     hlBtn.hidden = true;
+                    hlBtn.classList.remove('cursor-attached');
                     hlBtn._activeRun = null;
                 } else {
                     hlBtn._activeRun = activeRun;
@@ -7522,12 +7607,21 @@
                         textEl.textContent = `Skip to bar ${activeRun.targetBarNumber}`;
                     }
                     hlBtn.title = `Skip ${activeRun.count}-bar rest in ${activeRun.partName} to Beat 1 of Bar ${activeRun.targetBarNumber} (1 bar before entry) — or press →`;
-                    hlBtn.style.left = `${anchor.leftPx.toFixed(1)}px`;
                     hlBtn.style.top = `${anchor.topPx.toFixed(1)}px`;
+                    if (attachToCursor) {
+                        hlBtn.classList.add('cursor-attached');
+                        hlBtn.style.left = `${(liveCursorX + 8).toFixed(2)}px`;
+                        cursorAttachedList.push(hlBtn);
+                    } else {
+                        hlBtn.classList.remove('cursor-attached');
+                        hlBtn.style.left = `${anchor.leftPx.toFixed(1)}px`;
+                    }
                     hlBtn.hidden = false;
                 }
             }
         }
+
+        state._cursorAttachedSkipBtns = cursorAttachedList;
     }
 
     /**

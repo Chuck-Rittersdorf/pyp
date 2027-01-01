@@ -1743,6 +1743,19 @@ body.viewport-fullscreen .viewport-floating-hud {
     transform: translateY(1.5px);
 }
 
+/* Cursor-attached mode in Continuous View: sits cleanly right beside the playhead with zero bar-to-bar jumping */
+.multirest-skip-btn.cursor-attached {
+    transform: translate(0, -100%);
+}
+
+.multirest-skip-btn.cursor-attached:hover {
+    transform: translate(1.5px, -100%);
+}
+
+.multirest-skip-btn.cursor-attached:active {
+    transform: translate(0, -100%) scale(0.96);
+}
+
 /* Highlighted-part 3+ empty-bar skip pill: left-anchored at the active empty bar with a forward arrow */
 .multirest-skip-btn.highlighted-rest-skip-btn {
     transform: translate(0, -100%);
