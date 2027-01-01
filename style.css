@@ -5694,7 +5694,7 @@ body.is-bar-slider-dragging *,
         right: auto;
         left: 50%;
         bottom: calc(10px + env(safe-area-inset-bottom, 0px));
-        transform: translateX(-50%);
+        transform: translate3d(-50%, 0, 0);
         display: flex;
         flex-direction: column;
         align-items: stretch;
@@ -5704,10 +5704,16 @@ body.is-bar-slider-dragging *,
         background: var(--ink-dark-glass);
         backdrop-filter: blur(10px);
         box-shadow: 0 8px 24px rgba(15, 23, 42, 0.35);
-        transition: opacity 0.35s ease;
+        transition: opacity 0.35s ease, transform 0.38s cubic-bezier(0.22, 1, 0.36, 1);
         width: min(480px, calc(100vw - 12px));
         max-width: calc(100vw - 10px);
         box-sizing: border-box;
+    }
+
+    /* Lift the mobile fullscreen HUD temporarily while Chrome's native "exit full screen" toast
+       is shown at the bottom edge (~4s), so the Play button is immediately tappable */
+    body.viewport-fullscreen.mobile-fs-toast-clear .viewport-floating-hud {
+        transform: translate3d(-50%, -104px, 0);
     }
 
     body.viewport-fullscreen .vp-hud-buttons-row {
@@ -5877,6 +5883,10 @@ body.is-bar-slider-dragging *,
 
     .mobile-thumb-bar {
         padding: 3px 10px calc(4px + env(safe-area-inset-bottom, 0px));
+    }
+
+    body.viewport-fullscreen.mobile-fs-toast-clear .viewport-floating-hud {
+        transform: translate3d(-50%, -86px, 0);
     }
 
     .mob-thumb-btn {

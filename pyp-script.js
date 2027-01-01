@@ -15057,6 +15057,7 @@
             const nextState = typeof forceState === 'boolean' ? forceState : !state.viewportFullscreen;
             if (Boolean(state.viewportFullscreen) === nextState) return;
             state.viewportFullscreen = nextState;
+            if (!nextState) clearMobileFsHudToastLift();
             syncViewportFullscreenUI();
         };
 
@@ -15065,6 +15066,28 @@
             document.webkitFullscreenElement ||
             document.msFullscreenElement ||
             null;
+
+        let mobileFsToastClearTimer = null;
+        const clearMobileFsHudToastLift = () => {
+            if (mobileFsToastClearTimer) {
+                window.clearTimeout(mobileFsToastClearTimer);
+                mobileFsToastClearTimer = null;
+            }
+            document.body.classList.remove('mobile-fs-toast-clear');
+        };
+
+        const liftMobileFsHudForBrowserToast = (durationMs = 4200) => {
+            if (!state.viewportFullscreen) return;
+            if (!isMobileViewport() && !isMobileAudioPlatform()) return;
+            document.body.classList.add('mobile-fs-toast-clear');
+            if (mobileFsToastClearTimer) {
+                window.clearTimeout(mobileFsToastClearTimer);
+            }
+            mobileFsToastClearTimer = window.setTimeout(() => {
+                mobileFsToastClearTimer = null;
+                document.body.classList.remove('mobile-fs-toast-clear');
+            }, durationMs);
+        };
 
         const syncAppFullscreenUI = () => {
             const isFs = Boolean(getNativeFullscreenElement());
@@ -15078,6 +15101,11 @@
                 dom.appFullscreenBtn.title = isFs
                     ? 'Exit App Full Screen (F)'
                     : 'App Full Screen (F)';
+            }
+            if (isFs && state.viewportFullscreen) {
+                liftMobileFsHudForBrowserToast(4200);
+            } else if (!isFs) {
+                clearMobileFsHudToastLift();
             }
         };
 
@@ -15943,12 +15971,18 @@
             try {
                 const root = document.documentElement;
                 if (!getNativeFullscreenElement() && typeof root.requestFullscreen === 'function') {
-                    root.requestFullscreen().catch(() => { /* ignore */ });
+                    liftMobileFsHudForBrowserToast(4200);
+                    root.requestFullscreen().catch(() => {
+                        clearMobileFsHudToastLift();
+                    });
                 }
-            } catch (_) { /* ignore */ }
+            } catch (_) {
+                clearMobileFsHudToastLift();
+            }
         };
 
         const exitMobileFullScreen = () => {
+            clearMobileFsHudToastLift();
             toggleViewportFullscreen(false);
             try {
                 if (getNativeFullscreenElement() && typeof document.exitFullscreen === 'function') {
