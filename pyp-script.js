@@ -1109,6 +1109,26 @@
         return ans;
     }
 
+    // Exact (zero-tolerance) step lookup for continuous panning interpolation.
+    // Using the +2 tick discrete tolerance here caused a forward snap + 1-frame stall right before every note!
+    function getExactStepIndexAtTicks(ticks) {
+        const steps = state.cursorSteps;
+        if (!steps.length) return 0;
+        let lo = 0;
+        let hi = steps.length - 1;
+        let ans = 0;
+        while (lo <= hi) {
+            const mid = (lo + hi) >> 1;
+            if (steps[mid].ticks <= ticks + 1e-6) {
+                ans = mid;
+                lo = mid + 1;
+            } else {
+                hi = mid - 1;
+            }
+        }
+        return ans;
+    }
+
     function getLoopBoundsTicks() {
         if (
             typeof state.loopCustomStartTicks === 'number' &&
@@ -2976,6 +2996,14 @@
             state.osmd.cursor.cursorOptions.follow = false;
         }
         state.osmd.cursor.update();
+        state._lastCursorTopY = null;
+        const currStep = state.cursorSteps[state.currentStepIndex];
+        const el = state.osmd.cursor.cursorElement;
+        if (el && currStep) {
+            el.style.top = `${currStep.y.toFixed(2)}px`;
+            state._lastCursorEl = el;
+            state._lastCursorTopY = currStep.y;
+        }
         ensureCursorZIndex();
     }
 
@@ -4775,28 +4803,81 @@
         track.style.paddingRight = `${padX}px`;
     }
 
+    function isContinuousStepTransition(a, b) {
+        if (!a || !b || b.ticks <= a.ticks || b.x < a.x) return false;
+        return !(
+            b.isRepeatJump ||
+            b.measureIndex < a.measureIndex ||
+            (b.measureIndex > a.measureIndex + 1 && !a.isMultiRest) ||
+            Math.abs(b.y - a.y) > 10
+        );
+    }
+
+    /**
+     * Fritsch-Carlson Monotonic Cubic Hermite (PCHIP) interpolation for Continuous View panning:
+     * - Passes through the EXACT engraved notehead X at every note onset (zero timing drift)
+     * - Guarantees C1-continuous panning velocity across every note, accidental, and barline
+     *   (eliminating abrupt speed-snap micro-jitters when crossing notes of different visual widths)
+     * - Strictly monotonic (never overshoots or moves backward)
+     */
     function getInterpolatedCursorX(nowTicks) {
         const steps = state.cursorSteps;
         if (!steps.length) return 0;
 
-        const idx = getStepIndexAtTicks(nowTicks);
+        const idx = getExactStepIndexAtTicks(nowTicks);
         const curr = steps[idx];
         if (!curr) return 0;
 
         const next = steps[idx + 1];
         if (next && next.ticks > curr.ticks) {
-            const isJumpTransition = Boolean(
-                next.isRepeatJump ||
-                next.measureIndex < curr.measureIndex ||
-                (next.measureIndex > curr.measureIndex + 1 && !curr.isMultiRest) ||
-                Math.abs(next.y - curr.y) > 10
-            );
-            const frac = Math.max(0, Math.min(1, (nowTicks - curr.ticks) / (next.ticks - curr.ticks)));
-            if (!isJumpTransition && next.x >= curr.x) {
-                return curr.x + (next.x - curr.x) * frac;
+            const isCont = isContinuousStepTransition(curr, next);
+            const h = next.ticks - curr.ticks;
+            const u = Math.max(0, Math.min(1, (nowTicks - curr.ticks) / h));
+            if (isCont) {
+                if (!state.continuousScrollMode || u <= 0 || u >= 1) {
+                    return curr.x + (next.x - curr.x) * u;
+                }
+                const d = (next.x - curr.x) / h;
+                if (d <= 0) return curr.x;
+
+                // Left tangent m0 at curr (weighted harmonic mean with previous segment)
+                let m0 = d;
+                const prev = steps[idx - 1];
+                if (isContinuousStepTransition(prev, curr)) {
+                    const hPrev = curr.ticks - prev.ticks;
+                    const dPrev = (curr.x - prev.x) / hPrev;
+                    if (dPrev > 0) {
+                        const w1 = 2 * h + hPrev;
+                        const w2 = h + 2 * hPrev;
+                        m0 = (w1 + w2) / (w1 / dPrev + w2 / d);
+                    }
+                }
+
+                // Right tangent m1 at next (weighted harmonic mean with following segment)
+                let m1 = d;
+                const next2 = steps[idx + 2];
+                if (isContinuousStepTransition(next, next2)) {
+                    const hNext = next2.ticks - next.ticks;
+                    const dNext = (next2.x - next.x) / hNext;
+                    if (dNext > 0) {
+                        const w1 = 2 * hNext + h;
+                        const w2 = hNext + 2 * h;
+                        m1 = (w1 + w2) / (w1 / d + w2 / dNext);
+                    }
+                }
+
+                // Evaluate monotonic cubic Hermite basis
+                const u2 = u * u;
+                const u3 = u2 * u;
+                const h00 = 2 * u3 - 3 * u2 + 1;
+                const h10 = u3 - 2 * u2 + u;
+                const h01 = -2 * u3 + 3 * u2;
+                const h11 = u3 - u2;
+                const x = h00 * curr.x + h10 * (h * m0) + h01 * next.x + h11 * (h * m1);
+                return Math.max(curr.x, Math.min(next.x, x));
             }
-            if (isJumpTransition && typeof curr.measureEndX === 'number' && curr.measureEndX > curr.x) {
-                return curr.x + (curr.measureEndX - curr.x) * frac;
+            if (!isCont && typeof curr.measureEndX === 'number' && curr.measureEndX > curr.x) {
+                return curr.x + (curr.measureEndX - curr.x) * u;
             }
         }
 
@@ -4829,65 +4910,88 @@
             Math.abs(step.y - prevStep.y) > 0.5 ||
             Math.abs(step.height - prevStep.height) > 0.5;
 
-        const origUpdate = cursor.update;
-        cursor.update = () => { };
-        try {
-            const targetRealValue = typeof step?.realValue === 'number' ? step.realValue : null;
-            const useEnrolled = Boolean(state.repeatsEnabled && state.scoreHasRepeats);
-            const readIterRv = () => (
-                useEnrolled
-                    ? (cursor.Iterator?.CurrentEnrolledTimestamp?.RealValue ?? cursor.Iterator?.currentTimeStamp?.RealValue ?? 0)
-                    : (cursor.Iterator?.currentTimeStamp?.RealValue ?? 0)
-            );
-            if (targetRealValue !== null && cursor.Iterator) {
-                if (targetIndex < state.currentStepIndex || cursor.Iterator.EndReached) {
-                    cursor.reset();
-                }
-                let guard = 0;
-                while (
-                    !cursor.Iterator.EndReached &&
-                    readIterRv() < targetRealValue - 1e-6 &&
-                    guard < CONFIG.MAX_CURSOR_STEPS
-                ) {
-                    const prevRv = readIterRv();
-                    cursor.next();
-                    guard++;
-                    if (
-                        (!useEnrolled && cursor.Iterator.backJumpOccurred) ||
-                        readIterRv() <= prevRv + 1e-9
+        // During Continuous View playback with the pinned playhead, skip OSMD's heavy per-note
+        // cursor.next() Fraction allocations and hidden cursorEl layout writes completely!
+        const skipHeavyOsmdCursorSync = Boolean(
+            state.isPlaying &&
+            state.continuousScrollMode &&
+            !isMeasureCursor &&
+            !needsNativeCursorRedraw &&
+            state._pinnedPlayheadActive
+        );
+
+        if (!skipHeavyOsmdCursorSync) {
+            const origUpdate = cursor.update;
+            cursor.update = () => { };
+            try {
+                const targetRealValue = typeof step?.realValue === 'number' ? step.realValue : null;
+                const useEnrolled = Boolean(state.repeatsEnabled && state.scoreHasRepeats);
+                const readIterRv = () => (
+                    useEnrolled
+                        ? (cursor.Iterator?.CurrentEnrolledTimestamp?.RealValue ?? cursor.Iterator?.currentTimeStamp?.RealValue ?? 0)
+                        : (cursor.Iterator?.currentTimeStamp?.RealValue ?? 0)
+                );
+                if (targetRealValue !== null && cursor.Iterator) {
+                    if (targetIndex < state.currentStepIndex || cursor.Iterator.EndReached || (state._osmdIteratorDesynced && readIterRv() > targetRealValue + 1e-6)) {
+                        cursor.reset();
+                    }
+                    let guard = 0;
+                    while (
+                        !cursor.Iterator.EndReached &&
+                        readIterRv() < targetRealValue - 1e-6 &&
+                        guard < CONFIG.MAX_CURSOR_STEPS
                     ) {
-                        break;
+                        const prevRv = readIterRv();
+                        cursor.next();
+                        guard++;
+                        if (
+                            (!useEnrolled && cursor.Iterator.backJumpOccurred) ||
+                            readIterRv() <= prevRv + 1e-9
+                        ) {
+                            break;
+                        }
+                    }
+                } else if (!state._osmdIteratorDesynced && targetIndex > state.currentStepIndex) {
+                    const delta = targetIndex - state.currentStepIndex;
+                    for (let i = 0; i < delta && !cursor.Iterator.EndReached; i++) {
+                        cursor.next();
+                    }
+                } else {
+                    cursor.reset();
+                    for (let i = 0; i < targetIndex && !cursor.Iterator.EndReached; i++) {
+                        cursor.next();
                     }
                 }
-            } else if (targetIndex > state.currentStepIndex) {
-                const delta = targetIndex - state.currentStepIndex;
-                for (let i = 0; i < delta && !cursor.Iterator.EndReached; i++) {
-                    cursor.next();
-                }
-            } else {
-                cursor.reset();
-                for (let i = 0; i < targetIndex && !cursor.Iterator.EndReached; i++) {
-                    cursor.next();
-                }
+            } finally {
+                cursor.update = origUpdate;
             }
-        } finally {
-            cursor.update = origUpdate;
+
+            state._osmdIteratorDesynced = false;
+            if (needsNativeCursorRedraw) {
+                cursor.update();
+                state._lastCursorTopY = null;
+            }
+
+            ensureCursorZIndex();
+        } else {
+            state._osmdIteratorDesynced = true;
         }
 
-        if (needsNativeCursorRedraw) {
-            cursor.update();
-        }
-
-        ensureCursorZIndex();
         state.currentStepIndex = targetIndex;
 
-        // Enforce precomputed stabilized step (x, y) so compactified multi-measure rests and 32nd/64th trills stay smooth
-        const cursorEl = cursor.cursorElement;
-        if (cursorEl && step) {
-            if (!isMeasureCursor) {
-                cursorEl.style.left = `${step.x.toFixed(2)}px`;
+        // Enforce precomputed stabilized step (x, y) only when native cursorEl is visible
+        if (!skipHeavyOsmdCursorSync) {
+            const cursorEl = cursor.cursorElement;
+            if (cursorEl && step) {
+                if (!isMeasureCursor) {
+                    cursorEl.style.left = `${step.x.toFixed(2)}px`;
+                }
+                if (state._lastCursorEl !== cursorEl || state._lastCursorTopY !== step.y) {
+                    cursorEl.style.top = `${step.y.toFixed(2)}px`;
+                    state._lastCursorEl = cursorEl;
+                    state._lastCursorTopY = step.y;
+                }
             }
-            cursorEl.style.top = `${step.y.toFixed(2)}px`;
         }
 
         if (state.isPlaying) {
@@ -4910,9 +5014,15 @@
             if (syncNativeCursor && state.scoreLoaded && state.cursorSteps.length > 0) {
                 const cursorType = getCurrentCursorType();
                 const isMeasureCursor = cursorType === 3 || cursorType === 4;
+                const t = state.isPlaying ? state.smoothTicks : state.currentTicks;
+                const step = state.cursorSteps[getExactStepIndexAtTicks(t)] || state.cursorSteps[state.currentStepIndex];
                 if (!isMeasureCursor) {
-                    const t = state.isPlaying ? state.smoothTicks : state.currentTicks;
                     cursorEl.style.left = `${getInterpolatedCursorX(t).toFixed(2)}px`;
+                }
+                if (step) {
+                    cursorEl.style.top = `${step.y.toFixed(2)}px`;
+                    state._lastCursorEl = cursorEl;
+                    state._lastCursorTopY = step.y;
                 }
             }
         }
@@ -4923,7 +5033,7 @@
         const steps = state.cursorSteps;
         if (!box || !steps.length) return;
 
-        const stepIdx = state.isPlaying ? getStepIndexAtTicks(nowTicks) : state.currentStepIndex;
+        const stepIdx = state.isPlaying ? getExactStepIndexAtTicks(nowTicks) : state.currentStepIndex;
         const curr = steps[stepIdx] || steps[state.currentStepIndex];
         if (!curr) return;
 
@@ -5034,18 +5144,22 @@
                 state.cameraScrollX = desiredX;
             }
 
-            const intScroll = Math.round(state.cameraScrollX);
-            if (state._lastAppliedScrollLeft !== intScroll) {
-                box.scrollLeft = intScroll;
-                state._lastAppliedScrollLeft = intScroll;
+            // Use physical device-pixel precision (1/DPR CSS px) on scrollLeft so HiDPI laptops and
+            // 2x-3x phones pan smoothly 1 physical pixel at a time even on 40,000px+ wide scores!
+            const dpr = Math.max(1, window.devicePixelRatio || 1);
+            const targetScroll = dpr > 1.05
+                ? (Math.round(state.cameraScrollX * dpr) / dpr)
+                : Math.round(state.cameraScrollX);
+            if (state._lastAppliedScrollLeft !== targetScroll) {
+                box.scrollLeft = targetScroll;
+                state._lastAppliedScrollLeft = targetScroll;
             }
 
-            // Skip sub-pixel SVG translate3d on mobile (High-DPI 120Hz phones scroll integer scrollLeft in hardware compositor
-            // with zero SVG re-rasterization, freeing massive GPU/CPU headroom for glitch-free Web Audio!).
+            // On 1x desktop monitors with normal-width scores, keep sub-pixel translate3d residual compensation
             const inner = camMetrics.innerEl;
             if (inner) {
-                if (state.isPlaying && !camMetrics.isMob && camMetrics.innerScrollW <= 12000) {
-                    const residual = state.cameraScrollX - intScroll;
+                if (state.isPlaying && !camMetrics.isMob && dpr <= 1.05 && camMetrics.innerScrollW <= 12000) {
+                    const residual = state.cameraScrollX - targetScroll;
                     inner.style.transform = `translate3d(${-residual.toFixed(3)}px, 0, 0)`;
                 } else if (inner.style.transform) {
                     inner.style.transform = '';
@@ -5111,8 +5225,8 @@
                     state._lastPinnedTransform = tfm;
                 }
 
-                // Keep cursor-attached skip badges integer-locked to the rock-still playhead too!
-                syncCursorAttachedSkipBadgesX(intScroll + screenX - state.continuousPadX);
+                // Keep cursor-attached skip badges locked cleanly to the rock-still playhead too!
+                syncCursorAttachedSkipBadgesX(targetScroll + screenX - state.continuousPadX);
             }
         } else {
             // Page View: if a part has Center ('C') selected, keep the active system's centered staff vertically centered
@@ -5311,9 +5425,9 @@
                 state.smoothTicks = audibleTicks;
                 state.smoothedTickDrift = 0;
             } else {
-                state.smoothedTickDrift = (state.smoothedTickDrift || 0) * 0.85 + drift * 0.15;
-                const maxRateAdjust = nominalDelta * 0.12;
-                const rateCorrection = Math.max(-maxRateAdjust, Math.min(maxRateAdjust, state.smoothedTickDrift * dt * 4.5));
+                state.smoothedTickDrift = (state.smoothedTickDrift || 0) * 0.90 + drift * 0.10;
+                const maxRateAdjust = nominalDelta * 0.08;
+                const rateCorrection = Math.max(-maxRateAdjust, Math.min(maxRateAdjust, state.smoothedTickDrift * dt * 3.8));
                 state.smoothTicks = nextNominalTicks + rateCorrection;
             }
             state.smoothTicks = Math.max(floorTick, Math.min(state.totalMusicalTicks, state.smoothTicks));

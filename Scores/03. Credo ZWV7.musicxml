@@ -6504,11 +6504,6 @@
           <beat-type>4</beat-type>
           </time>
         </attributes>
-      <direction placement="above" system="only-top">
-        <direction-type>
-          <rehearsal default-x="-36.92" default-y="26.36" relative-y="20" justify="center" font-weight="bold">Amen</rehearsal>
-          </direction-type>
-        </direction>
       <sound tempo="168"/>
       <direction placement="above" system="only-top">
         <direction-type>
