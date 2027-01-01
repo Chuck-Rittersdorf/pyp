@@ -1517,11 +1517,137 @@
         const headroomScale = isMobileAudioPlatform() ? 0.82 : 0.85;
         state.masterGain = new Tone.Gain(state.masterMuted ? 0 : masterVolumeToGain(state.masterVolume) * headroomScale).connect(state.masterCompressor);
 
-        state.metronomeGain = new Tone.Gain(0.45).connect(state.masterGain);
-        state.metronomeSynth = new Tone.Synth({
-            oscillator: { type: 'triangle' },
-            envelope: { attack: 0.003, decay: 0.045, sustain: 0, release: 0.02 },
-        }).connect(state.metronomeGain);
+        state.metronomeGain = new Tone.Gain(0.62).connect(state.masterGain);
+        state.metronomeSynth = createWoodblockMetronome(state.metronomeGain);
+    }
+
+    /**
+     * Synthesizes a realistic acoustic rosewood/maple woodblock metronome (zero external downloads,
+     * zero copyright, ultra-low CPU on mobile):
+     * Uses Euler-Bernoulli inharmonic struck-wood bar modes (1 : 2.756 : 5.404), a subtle hollow
+     * chamber resonance, a 4.5% mallet-impact pitch drop, and a 2.6ms resonant mallet tap transient.
+     */
+    function buildWoodblockBuffer(rawCtx, isDownbeat) {
+        const sr = rawCtx.sampleRate || 44100;
+        const durSec = 0.090;
+        const len = Math.max(256, Math.floor(sr * durSec));
+        const buf = rawCtx.createBuffer(1, len, sr);
+        const out = buf.getChannelData(0);
+
+        const f1 = isDownbeat ? 1040 : 765;
+        const f2 = f1 * 2.756; // 2nd free-bar wooden mode (hollow "knock" character)
+        const f3 = f1 * 5.404; // 3rd crisp attack mode
+        const fBody = f1 * 0.502; // warm hollow cavity thump
+
+        // Simple 2-pole resonant bandpass for the wooden mallet-strike transient
+        const fTap = isDownbeat ? 3100 : 2400;
+        const qTap = 2.4;
+        const w0 = 2 * Math.PI * (fTap / sr);
+        const alpha = Math.sin(w0) / (2 * qTap);
+        const b0 = alpha;
+        const b2 = -alpha;
+        const a0 = 1 + alpha;
+        const a1 = -2 * Math.cos(w0);
+        const a2 = 1 - alpha;
+        let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+
+        // Deterministic PRNG for consistent acoustic tap across reloads
+        let seed = isDownbeat ? 0x51a7f3 : 0x9c2e41;
+        const nextNoise = () => {
+            seed = (seed * 1664525 + 1013904223) >>> 0;
+            return (seed / 0x80000000) - 1;
+        };
+
+        let p1 = 0, p2 = 0, p3 = 0, pBody = 0;
+        const tau1 = isDownbeat ? 0.0165 : 0.0195;
+        const fadeLen = Math.min(len, Math.floor(sr * 0.006));
+        const fadeStart = len - fadeLen;
+        let peak = 0;
+
+        for (let i = 0; i < len; i++) {
+            const t = i / sr;
+            const pitchDrop = 1 + 0.045 * Math.exp(-t / 0.0038);
+            p1 += (2 * Math.PI * f1 * pitchDrop) / sr;
+            p2 += (2 * Math.PI * f2 * pitchDrop) / sr;
+            p3 += (2 * Math.PI * f3) / sr;
+            pBody += (2 * Math.PI * fBody) / sr;
+
+            const atk = 1 - Math.exp(-t / 0.00055);
+            const m1 = Math.sin(p1) * Math.exp(-t / tau1);
+            const m2 = 0.42 * Math.sin(p2) * Math.exp(-t / 0.0056);
+            const m3 = 0.16 * Math.sin(p3) * Math.exp(-t / 0.0022);
+            const body = 0.18 * Math.sin(pBody) * Math.exp(-t / 0.0085);
+
+            const n = nextNoise();
+            const tapFiltered = (b0 * n + b2 * x2 - a1 * y1 - a2 * y2) / a0;
+            x2 = x1; x1 = n; y2 = y1; y1 = tapFiltered;
+            const tap = 0.45 * tapFiltered * Math.exp(-t / 0.0026);
+
+            let sample = atk * (m1 + m2 + m3 + body + tap);
+            if (i >= fadeStart) {
+                const ph = (i - fadeStart) / fadeLen;
+                sample *= 0.5 * (1 + Math.cos(Math.PI * ph));
+            }
+            out[i] = sample;
+            const absS = Math.abs(sample);
+            if (absS > peak) peak = absS;
+        }
+
+        // Normalize cleanly with musical accent on Beat 1
+        const targetPeak = isDownbeat ? 0.90 : 0.64;
+        if (peak > 1e-6) {
+            const scale = targetPeak / peak;
+            for (let i = 0; i < len; i++) {
+                out[i] *= scale;
+            }
+        }
+        return buf;
+    }
+
+    function createWoodblockMetronome(destinationNode) {
+        const ctx = getToneContext();
+        const rawCtx = ctx && (ctx.rawContext || ctx._context);
+        if (!rawCtx || !destinationNode) {
+            return new Tone.Synth({
+                oscillator: { type: 'triangle' },
+                envelope: { attack: 0.003, decay: 0.045, sustain: 0, release: 0.02 },
+            }).connect(destinationNode);
+        }
+
+        const bus = rawCtx.createGain();
+        bus.gain.value = 1;
+        Tone.connect(bus, destinationNode);
+
+        const downbeatBuf = buildWoodblockBuffer(rawCtx, true);
+        const beatBuf = buildWoodblockBuffer(rawCtx, false);
+
+        return {
+            isWoodblockMetronome: true,
+            downbeatBuf,
+            beatBuf,
+            triggerWoodblock(isDownbeat, audioTime, velocity = 1.0) {
+                const now = rawCtx.currentTime;
+                const startTime = Math.max(
+                    now + 0.001,
+                    (typeof audioTime === 'number' && Number.isFinite(audioTime)) ? audioTime : now + 0.001
+                );
+                const src = rawCtx.createBufferSource();
+                const gain = rawCtx.createGain();
+                src.buffer = isDownbeat ? downbeatBuf : beatBuf;
+                gain.gain.setValueAtTime(Math.max(0.05, Math.min(1.2, velocity)), startTime);
+                src.connect(gain);
+                gain.connect(bus);
+                src.start(startTime);
+                src.onended = () => {
+                    try { src.disconnect(); } catch (_) { /* ignore */ }
+                    try { gain.disconnect(); } catch (_) { /* ignore */ }
+                };
+            },
+            triggerAttackRelease(freq, dur, audioTime, velocity = 0.8) {
+                const isDown = (typeof freq === 'number' && freq >= 950);
+                this.triggerWoodblock(isDown, audioTime, velocity);
+            },
+        };
     }
 
     /**
@@ -2780,10 +2906,14 @@
 
             state.metronomePart = new Tone.Part((audioTime, ev) => {
                 if (!state.metronomeEnabled || !state.metronomeSynth) return;
-                const clickFreq = ev.isDownbeat ? 1180 : 820;
-                const clickVel = ev.isDownbeat ? 0.9 : 0.5;
                 try {
-                    state.metronomeSynth.triggerAttackRelease(clickFreq, 0.03, audioTime, clickVel);
+                    if (typeof state.metronomeSynth.triggerWoodblock === 'function') {
+                        state.metronomeSynth.triggerWoodblock(Boolean(ev.isDownbeat), audioTime, 1.0);
+                    } else {
+                        const clickFreq = ev.isDownbeat ? 1180 : 820;
+                        const clickVel = ev.isDownbeat ? 0.9 : 0.5;
+                        state.metronomeSynth.triggerAttackRelease(clickFreq, 0.03, audioTime, clickVel);
+                    }
                 } catch (_) { /* ignore */ }
             }, metroEvents);
 
