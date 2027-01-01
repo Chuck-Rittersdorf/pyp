@@ -8,7 +8,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=20270101e">
+    <link rel="stylesheet" href="style.css?v=20270101f">
 
     <script src="https://cdn.jsdelivr.net/npm/tone@15.1.22/build/Tone.min.js" defer></script>
     <script src="https://cdn.jsdelivr.net/npm/opensheetmusicdisplay@latest/build/opensheetmusicdisplay.min.js" defer></script>
@@ -27,7 +27,7 @@
         <div class="toolbar-group toolbar-left">
             <div class="brand-lockup" id="brandHomeBtn" role="button" tabindex="0" title="Return to Home Screen (Reset App)" aria-label="pyp — Return to Home Screen">
                 <span class="brand-badge" aria-hidden="true"><span class="brand-letter brand-p1">p</span><span class="brand-letter brand-y">y</span><span class="brand-letter brand-p2">p</span></span>
-                <span class="brand-version-tag" aria-hidden="true">v1.9</span>
+                <span class="brand-version-tag" aria-hidden="true">v1.10</span>
             </div>
 
             <div class="toolbar-divider"></div>
@@ -182,7 +182,7 @@
         <div class="toolbar-group toolbar-right">
             <!-- View Mode Segmented Switch -->
             <div class="segmented-control" role="group" aria-label="View mode">
-                <button class="seg-btn active" id="viewContinuousBtn" title="Continuous horizontal scrolling view (MuseScore Continuous View)">Continuous</button>
+                <button class="seg-btn active" id="viewContinuousBtn" title="Continuous horizontal scrolling view">Continuous</button>
                 <button class="seg-btn" id="viewPageBtn" title="Vertical multi-line page view">Page</button>
             </div>
 
@@ -253,7 +253,7 @@
     <div class="mobile-top-bar" id="mobileTopBar" aria-label="Mobile header">
         <button type="button" class="mobile-home-btn" id="mobileHomeBtn" aria-label="pyp — Return to Home Screen">
             <span class="brand-badge" aria-hidden="true"><span class="brand-letter brand-p1">p</span><span class="brand-letter brand-y">y</span><span class="brand-letter brand-p2">p</span></span>
-            <span class="brand-version-tag" aria-hidden="true">v1.9</span>
+            <span class="brand-version-tag" aria-hidden="true">v1.10</span>
         </button>
 
         <div class="mobile-title-wrap" id="mobileIdleTitleWrap">
@@ -655,7 +655,12 @@
                 <!-- Cursor Style Selector -->
                 <div class="select-group" id="cursorControls">
                     <label for="cursorTypeSelect" class="select-label">Cursor</label>
-                    <select id="cursorTypeSelect" class="compact-select" title="Playback Cursor Appearance"></select>
+                    <select id="cursorTypeSelect" class="compact-select" title="Playback Cursor Appearance">
+                        <option value="thin-line" selected>Thin Line</option>
+                        <option value="thick-line">Thick Line</option>
+                        <option value="highlight-bar">Highlight Bar</option>
+                        <option value="measure-fill">Measure Fill</option>
+                    </select>
                 </div>
 
                 <!-- Collapsible Mixer Toggle -->
@@ -1011,6 +1016,12 @@
                         <option value="wave">Instruments: All Smooth Wave</option>
                         <option value="custom" hidden>Instruments: Mixed (Per Part)</option>
                     </select>
+                    <select id="mobCursorSelect" class="mob-big-select" aria-label="Playback Cursor">
+                        <option value="thin-line" selected>Cursor: Thin Line</option>
+                        <option value="thick-line">Cursor: Thick Line</option>
+                        <option value="highlight-bar">Cursor: Highlight Bar</option>
+                        <option value="measure-fill">Cursor: Measure Fill</option>
+                    </select>
                 </div>
 
                 <!-- Bookmarks (auto-shown when score has bookmarks) -->
@@ -1107,9 +1118,9 @@
     <!-- Toast Notifications -->
     <div class="toast-container" id="toastContainer" aria-live="polite"></div>
 
-    <script src="Scores/scores-manifest.js?v=20270101e" defer></script>
-    <script src="ux_script.js?v=20270101e" defer></script>
-    <script src="pyp-script.js?v=20270101e" defer></script>
+    <script src="Scores/scores-manifest.js?v=20270101f" defer></script>
+    <script src="ux_script.js?v=20270101f" defer></script>
+    <script src="pyp-script.js?v=20270101f" defer></script>
 </body>
 
 </html>

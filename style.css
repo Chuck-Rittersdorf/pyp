@@ -1503,7 +1503,48 @@ body.viewport-fullscreen .viewport-floating-hud {
     background: transparent !important;
 }
 
-/* Rock-still viewport-pinned playhead overlay during Continuous View playback */
+/* Custom pure-DOM playback cursor (replaces OSMD's fragile <img> cursor for zero hangs & exact system fit) */
+.pyp-score-cursor {
+    position: absolute;
+    top: 0;
+    left: 0;
+    pointer-events: none;
+    z-index: 5;
+    box-sizing: border-box;
+    border-radius: 2px;
+}
+
+.pyp-score-cursor[hidden] {
+    display: none !important;
+}
+
+.pyp-score-cursor.cursor-thin-line,
+.pinned-playhead-line.cursor-thin-line {
+    background: rgba(59, 73, 223, 0.56);
+    border-radius: 1.5px;
+    border: none;
+}
+
+.pyp-score-cursor.cursor-thick-line,
+.pinned-playhead-line.cursor-thick-line {
+    background: rgba(59, 73, 223, 0.40);
+    border-radius: 3px;
+    border: none;
+}
+
+.pyp-score-cursor.cursor-highlight-bar {
+    background: rgba(59, 73, 223, 0.14);
+    border: 1.5px solid rgba(59, 73, 223, 0.28);
+    border-radius: 4px;
+}
+
+.pyp-score-cursor.cursor-measure-fill {
+    background: rgba(59, 73, 223, 0.18);
+    border-right: 2.5px solid rgba(59, 73, 223, 0.62);
+    border-radius: 3px 1.5px 1.5px 3px;
+}
+
+/* Rock-still viewport-pinned playhead overlay during Continuous View playback (Thin Line & Thick Line) */
 .pinned-playhead-clip {
     position: absolute;
     pointer-events: none;
@@ -1522,7 +1563,8 @@ body.viewport-fullscreen .viewport-floating-hud {
     left: 0;
     width: 3px;
     height: 100px;
-    background: rgba(59, 73, 223, 0.45);
+    background: rgba(59, 73, 223, 0.56);
+    border-radius: 1.5px;
     pointer-events: none;
     will-change: transform;
 }

@@ -2977,51 +2977,309 @@
     // OSMD SCORE EXTRACTION & CURSOR STEP MAP
     // ===========================================
 
+    const CURSOR_MODES = [
+        { id: 'thin-line', label: 'Thin Line', mobileLabel: 'Cursor: Thin Line' },
+        { id: 'thick-line', label: 'Thick Line', mobileLabel: 'Cursor: Thick Line' },
+        { id: 'highlight-bar', label: 'Highlight Bar', mobileLabel: 'Cursor: Highlight Bar' },
+        { id: 'measure-fill', label: 'Measure Fill', mobileLabel: 'Cursor: Measure Fill' },
+    ];
+    const VALID_CURSOR_MODE_IDS = new Set(CURSOR_MODES.map((m) => m.id));
+
     function getCurrentCursorType() {
-        if (dom.cursorTypeSelect && dom.cursorTypeSelect.value !== '') {
-            return parseInt(dom.cursorTypeSelect.value, 10);
+        const raw = dom.cursorTypeSelect ? String(dom.cursorTypeSelect.value || '') : '';
+        if (VALID_CURSOR_MODE_IDS.has(raw)) return raw;
+        return 'thin-line';
+    }
+
+    function isLineCursorMode(mode = getCurrentCursorType()) {
+        return mode === 'thin-line' || mode === 'thick-line';
+    }
+
+    function getLineCursorMetrics(mode = getCurrentCursorType()) {
+        if (mode === 'thick-line') {
+            return { width: 8, xOffset: -2.5, className: 'cursor-thick-line' };
         }
-        return (typeof opensheetmusicdisplay !== 'undefined' && opensheetmusicdisplay.CursorType)
-            ? opensheetmusicdisplay.CursorType.ThinLeft
-            : 1;
+        return { width: 3, xOffset: 0, className: 'cursor-thin-line' };
+    }
+
+    function hideNativeOsmdCursor() {
+        const cursor = state.osmd?.cursor;
+        if (!cursor) return;
+        try { cursor.hide(); } catch (_) { /* ignore */ }
+        if (cursor.cursorElement) {
+            cursor.cursorElement.style.display = 'none';
+            cursor.cursorElement.style.visibility = 'hidden';
+        }
+    }
+
+    function getScoreCursorElement() {
+        const box = dom.scoreDisplayArea;
+        const inner = box ? (box.querySelector('.osmd-score-inner') || box) : null;
+        if (!inner) return null;
+        let el = inner.querySelector(':scope > .pyp-score-cursor');
+        if (!el) {
+            el = document.createElement('div');
+            el.id = 'pypScoreCursor';
+            el.className = 'pyp-score-cursor cursor-thin-line';
+            el.setAttribute('aria-hidden', 'true');
+            inner.appendChild(el);
+        }
+        return el;
+    }
+
+    /**
+     * Measures exact visible-system vertical bounds (top visible staff line minus a slight margin
+     * down to bottom visible staff line plus a slight margin) and exact VexFlow barline X bounds
+     * for every measure in both Continuous View and Page View.
+     */
+    function syncCursorBoundsToRenderedSystems() {
+        const osmd = state.osmd;
+        const box = dom.scoreDisplayArea;
+        const inner = box ? (box.querySelector('.osmd-score-inner') || box) : null;
+        const pages = osmd?.GraphicSheet?.MusicPages;
+        if (!osmd || !inner || !Array.isArray(pages) || !pages.length || !state.cursorSteps.length) {
+            return;
+        }
+
+        const getMapper = buildPageCoordinateMappers(inner, getEffectiveOsmdZoom());
+        const measureSystemMap = new Map();
+
+        for (let pIdx = 0; pIdx < pages.length; pIdx++) {
+            const page = pages[pIdx];
+            const mapper = getMapper(pIdx);
+            const systems = page?.MusicSystems || [];
+            for (let sIdx = 0; sIdx < systems.length; sIdx++) {
+                const sys = systems[sIdx];
+                const staffLines = sys?.StaffLines || [];
+                if (!staffLines.length) continue;
+
+                let minTopPx = Infinity;
+                let maxBotPx = -Infinity;
+                let staffHSum = 0;
+                let staffHCount = 0;
+                const sysMeasureX = new Map();
+
+                for (let lIdx = 0; lIdx < staffLines.length; lIdx++) {
+                    const sl = staffLines[lIdx];
+                    if (!sl) continue;
+                    const inst = sl.ParentStaff?.ParentInstrument;
+                    const partId = inst ? (inst.IdString || `part_${inst.Id ?? 0}`) : null;
+                    if (partId && state.parts[partId]?.hidden) continue;
+                    if (inst && inst.Visible === false) continue;
+
+                    const rect = measureStaffLineRect(sl, mapper);
+                    if (rect) {
+                        if (rect.topLinePx < minTopPx) minTopPx = rect.topLinePx;
+                        if (rect.bottomLinePx > maxBotPx) maxBotPx = rect.bottomLinePx;
+                        staffHSum += rect.staffHeightPx;
+                        staffHCount++;
+                    }
+
+                    const measures = sl.Measures || [];
+                    for (let m = 0; m < measures.length; m++) {
+                        const gm = measures[m];
+                        if (!gm || gm.isReducedToMultiRest) continue;
+                        const srcIdx = typeof gm.parentSourceMeasure?.measureListIndex === 'number'
+                            ? gm.parentSourceMeasure.measureListIndex
+                            : (typeof gm.MeasureNumber === 'number' ? gm.MeasureNumber - 1 : -1);
+                        if (srcIdx < 0) continue;
+
+                        let mStartX = null;
+                        let mEndX = null;
+                        const st = gm.stave;
+                        if (st && typeof st.getX === 'function' && typeof st.getWidth === 'function') {
+                            const sx = st.getX();
+                            const sw = st.getWidth();
+                            if (Number.isFinite(sx) && Number.isFinite(sw) && sw > 1) {
+                                mStartX = mapper.vfToLocalX(sx);
+                                mEndX = mapper.vfToLocalX(sx + sw);
+                            }
+                        }
+                        if (mStartX === null || mEndX === null) {
+                            const pos = gm.PositionAndShape?.AbsolutePosition;
+                            const size = gm.PositionAndShape?.Size;
+                            if (pos && size && size.width > 0.01) {
+                                mStartX = mapper.osmdToLocalX(pos.x);
+                                mEndX = mapper.osmdToLocalX(pos.x + size.width);
+                            }
+                        }
+                        if (mStartX !== null && mEndX !== null && mEndX > mStartX) {
+                            const cur = sysMeasureX.get(srcIdx);
+                            if (!cur) {
+                                sysMeasureX.set(srcIdx, { minX: mStartX, maxX: mEndX });
+                            } else {
+                                if (mStartX < cur.minX) cur.minX = mStartX;
+                                if (mEndX > cur.maxX) cur.maxX = mEndX;
+                            }
+                        }
+                    }
+                }
+
+                if (!Number.isFinite(minTopPx) || !Number.isFinite(maxBotPx) || maxBotPx <= minTopPx) {
+                    continue;
+                }
+
+                const avgStaffH = staffHCount > 0 ? (staffHSum / staffHCount) : 32;
+                const marginPx = Math.max(6, Math.min(18, avgStaffH * 0.35));
+                const sysTopY = Math.max(0, minTopPx - marginPx);
+                const sysHeight = Math.max(24, (maxBotPx - minTopPx) + marginPx * 2);
+
+                sysMeasureX.forEach((mx, mIdx) => {
+                    measureSystemMap.set(mIdx, {
+                        y: sysTopY,
+                        height: sysHeight,
+                        startX: mx.minX,
+                        endX: mx.maxX,
+                    });
+                });
+            }
+        }
+
+        if (!measureSystemMap.size) return;
+
+        // Propagate head-measure bounds to absorbed multi-measure rest bars
+        const totalSourceMeasures = osmd.GraphicSheet?.MeasureList?.length || 0;
+        let lastVisibleBounds = null;
+        for (let mIdx = 0; mIdx < totalSourceMeasures; mIdx++) {
+            const b = measureSystemMap.get(mIdx);
+            if (b) {
+                lastVisibleBounds = b;
+            } else if (lastVisibleBounds) {
+                measureSystemMap.set(mIdx, lastVisibleBounds);
+            }
+        }
+
+        for (let i = 0; i < state.cursorSteps.length; i++) {
+            const s = state.cursorSteps[i];
+            const mb = measureSystemMap.get(s.measureIndex);
+            if (!mb) continue;
+            s.y = mb.y;
+            s.height = mb.height;
+            s.measureStartX = mb.startX;
+            s.measureEndX = mb.endX;
+        }
+
+        state._camMetricsCache = null;
+        state._pinnedLayoutDirty = true;
+    }
+
+    function computeScoreCursorGeometry(stepIdx, interpX, mode = getCurrentCursorType()) {
+        const steps = state.cursorSteps;
+        const curr = steps[stepIdx] || steps[state.currentStepIndex] || steps[0];
+        if (!curr) return null;
+
+        const top = Math.max(0, curr.y || 0);
+        const height = Math.max(24, curr.height || 60);
+
+        if (mode === 'thin-line' || mode === 'thick-line') {
+            const metrics = getLineCursorMetrics(mode);
+            const x = typeof interpX === 'number' ? interpX : curr.x;
+            return {
+                left: x + metrics.xOffset,
+                top,
+                width: metrics.width,
+                height,
+                className: metrics.className,
+            };
+        }
+
+        const startX = typeof curr.measureStartX === 'number' ? curr.measureStartX : Math.max(0, curr.x - 4);
+        const endX = typeof curr.measureEndX === 'number' && curr.measureEndX > startX + 4
+            ? curr.measureEndX
+            : (startX + 40);
+
+        if (mode === 'highlight-bar') {
+            return {
+                left: startX,
+                top,
+                width: Math.max(12, endX - startX),
+                height,
+                className: 'cursor-highlight-bar',
+            };
+        }
+
+        // 'measure-fill': fills from the left barline across the measure note by note
+        const effZoom = getEffectiveOsmdZoom();
+        const nextStep = steps[stepIdx + 1];
+        const sameBarNext = Boolean(
+            nextStep &&
+            (
+                (nextStep.measureIndex === curr.measureIndex && nextStep.playBarIndex === curr.playBarIndex) ||
+                (curr.isMultiRest && Math.abs((nextStep.measureStartX ?? -1) - startX) < 1 && Math.abs((nextStep.measureEndX ?? -1) - endX) < 1)
+            ) &&
+            nextStep.x > curr.x + 0.5
+        );
+
+        let fillRightX;
+        if (sameBarNext) {
+            const padPastNote = Math.max(7, 12 * effZoom);
+            const cappedBeforeNext = Math.max(curr.x + Math.max(4, 4.5 * effZoom), Math.min(curr.x + padPastNote, nextStep.x - 1));
+            fillRightX = Math.min(endX, Math.max(startX + 8, cappedBeforeNext));
+        } else {
+            // Final note/step of the measure completes the full bar up to the right barline
+            fillRightX = endX;
+        }
+
+        return {
+            left: startX,
+            top,
+            width: Math.max(8, fillRightX - startX),
+            height,
+            className: 'cursor-measure-fill',
+        };
+    }
+
+    function renderScoreCursorElement(stepIdx, interpX, mode = getCurrentCursorType()) {
+        const el = getScoreCursorElement();
+        if (!el || !state.scoreLoaded || !state.cursorSteps.length) return;
+        const geom = computeScoreCursorGeometry(stepIdx, interpX, mode);
+        if (!geom) return;
+
+        const targetClass = `pyp-score-cursor ${geom.className}`;
+        if (el.className !== targetClass) {
+            el.className = targetClass;
+        }
+        el.hidden = false;
+        el.style.left = `${geom.left.toFixed(2)}px`;
+        el.style.top = `${geom.top.toFixed(2)}px`;
+        el.style.width = `${geom.width.toFixed(2)}px`;
+        el.style.height = `${geom.height.toFixed(2)}px`;
     }
 
     function applyCursorStyle() {
-        if (!state.osmd || !state.osmd.cursor) return;
-        const type = getCurrentCursorType();
-        if (state.osmd.cursor.cursorOptions) {
-            state.osmd.cursor.cursorOptions.type = type;
-            state.osmd.cursor.cursorOptions.color = CONFIG.CURSOR_COLOR;
-            state.osmd.cursor.cursorOptions.alpha = CONFIG.CURSOR_ALPHA;
-            state.osmd.cursor.cursorOptions.follow = false;
+        hideNativeOsmdCursor();
+        const mode = getCurrentCursorType();
+        state._camMetricsCache = null;
+        state._pinnedLayoutDirty = true;
+
+        const mobCursorSel = document.getElementById('mobCursorSelect');
+        if (mobCursorSel && mobCursorSel.value !== mode) {
+            mobCursorSel.value = mode;
         }
-        state.osmd.cursor.update();
-        state._lastCursorTopY = null;
-        const currStep = state.cursorSteps[state.currentStepIndex];
-        const el = state.osmd.cursor.cursorElement;
-        if (el && currStep) {
-            el.style.top = `${currStep.y.toFixed(2)}px`;
-            state._lastCursorEl = el;
-            state._lastCursorTopY = currStep.y;
+
+        if (!isLineCursorMode(mode) && state._pinnedPlayheadActive) {
+            hidePinnedPlayhead(false);
         }
-        ensureCursorZIndex();
+
+        if (dom.pinnedPlayheadLine) {
+            const metrics = getLineCursorMetrics(mode);
+            dom.pinnedPlayheadLine.className = `pinned-playhead-line ${metrics.className}`;
+            dom.pinnedPlayheadLine.style.width = `${metrics.width.toFixed(1)}px`;
+        }
+
+        if (state.scoreLoaded && state.cursorSteps.length > 0) {
+            const liveTicks = state.isPlaying ? state.smoothTicks : state.currentTicks;
+            const stepIdx = state.isPlaying ? getExactStepIndexAtTicks(liveTicks) : state.currentStepIndex;
+            renderScoreCursorElement(stepIdx, getInterpolatedCursorX(liveTicks), mode);
+        }
     }
 
     function ensureCursorZIndex() {
-        const el = state.osmd?.cursor?.cursorElement;
+        const el = getScoreCursorElement();
         if (el) {
             el.style.zIndex = '5';
             el.style.pointerEvents = 'none';
         }
-    }
-
-    function readCursorCoords() {
-        const el = state.osmd?.cursor?.cursorElement;
-        if (!el) return { x: 0, y: 0, height: 60 };
-        const x = parseFloat(el.style.left) || el.offsetLeft || 0;
-        const y = parseFloat(el.style.top) || el.offsetTop || 0;
-        const height = parseFloat(el.style.height) || el.offsetHeight || 60;
-        return { x, y, height };
     }
 
     /**
@@ -3649,6 +3907,7 @@
                 const hitX = clickableNotes.length > 0
                     ? (clickableNotes.reduce((sum, cn) => sum + cn.noteX, 0) / clickableNotes.length)
                     : (stepX + 6 * effZoom);
+                const measureStartX = mBounds.xPx;
                 const measureEndX = mBounds.xPx + Math.max(4, mBounds.widthPx);
 
                 cursorSteps.push({
@@ -3664,6 +3923,7 @@
                     sourceMeasureStartTicks: curPlayBar.sourceStartTicks,
                     isMultiRest: Boolean(mBounds.isMultiRest),
                     isRepeatJump,
+                    measureStartX,
                     measureEndX,
                     x: stepX,
                     rawVisibleX,
@@ -3692,8 +3952,8 @@
             osmd.cursor.update = origCursorUpdate;
         }
 
-        // Update cursor DOM once after silent traversal
-        applyCursorStyle();
+        // Hide OSMD's native <img> cursor permanently; our pure-DOM cursor owns rendering with exact system bounds
+        hideNativeOsmdCursor();
         state.currentStepIndex = 0;
 
         if (!canFastRebuild) {
@@ -3808,6 +4068,8 @@
         }
         state.scoreEndX = scoreEndX;
         state.cursorSteps = cursorSteps;
+        syncCursorBoundsToRenderedSystems();
+        applyCursorStyle();
 
         if (!preserveMixerSettings) {
             state.currentTicks = 0;
@@ -4651,6 +4913,8 @@
             if (!state.scoreLoaded || !state.osmd || (state.loadGenerationId || 0) !== gen) return;
             renderStaffHighlights();
             renderStaffStartPartPointers();
+            syncCursorBoundsToRenderedSystems();
+            updateCameraForTicks(state.isPlaying ? state.smoothTicks : state.currentTicks, 0, !state.isPlaying);
         });
     }
 
@@ -4720,6 +4984,7 @@
             const s = state.cursorSteps[i];
             s.x *= stepRatio;
             if (typeof s.rawVisibleX === 'number') s.rawVisibleX *= stepRatio;
+            if (typeof s.measureStartX === 'number') s.measureStartX *= stepRatio;
             if (typeof s.measureEndX === 'number') s.measureEndX *= stepRatio;
             s.hitX *= stepRatio;
             s.y *= stepRatio;
@@ -4735,23 +5000,11 @@
         state.scoreEndX *= stepRatio;
         state.osmd.zoom = newEffZoom;
 
-        // 3. Scale the cursor element dimensions to match the zoomed staff height
-        const currStep = state.cursorSteps[state.currentStepIndex];
-        const cursorEl = state.osmd?.cursor?.cursorElement;
-        if (cursorEl && currStep) {
-            cursorEl.style.height = `${currStep.height.toFixed(1)}px`;
-            cursorEl.style.top = `${currStep.y.toFixed(2)}px`;
-            const cursorType = getCurrentCursorType();
-            if (cursorType === 3 || cursorType === 4) {
-                const prevW = parseFloat(cursorEl.style.width) || cursorEl.width || 0;
-                if (prevW > 0) {
-                    cursorEl.style.width = `${(prevW * stepRatio).toFixed(1)}px`;
-                }
-            }
-        }
+        // 3. Re-measure exact visible-system vertical bounds & barlines directly from the scaled SVG DOM
+        updateContinuousHorizontalPadding(false);
+        syncCursorBoundsToRenderedSystems();
 
         // 4. Refresh lightweight overlay layers & camera alignment
-        updateContinuousHorizontalPadding(false);
         renderStaffHighlights();
         renderStaffBarNumbers();
         renderStaffStartPartPointers();
@@ -4891,107 +5144,18 @@
     }
 
     function moveCursorToStep(targetIndex) {
-        const osmd = state.osmd;
-        if (!osmd || !osmd.cursor || !state.cursorSteps.length) return;
+        if (!state.cursorSteps.length) return;
 
         targetIndex = Math.max(0, Math.min(state.cursorSteps.length - 1, targetIndex));
         if (targetIndex === state.currentStepIndex) return;
 
-        const cursor = osmd.cursor;
-        const prevStep = state.cursorSteps[state.currentStepIndex];
-        const step = state.cursorSteps[targetIndex];
-        const cursorType = getCurrentCursorType();
-        const isMeasureCursor = cursorType === 3 || cursorType === 4;
-        // Only run OSMD's heavy <canvas>.toDataURL() cursor.update() when measure-box cursor is active
-        // or when the cursor moves to a system row with a different vertical position or height
-        const needsNativeCursorRedraw = isMeasureCursor ||
-            !prevStep ||
-            !step ||
-            Math.abs(step.y - prevStep.y) > 0.5 ||
-            Math.abs(step.height - prevStep.height) > 0.5;
-
-        // During Continuous View playback with the pinned playhead, skip OSMD's heavy per-note
-        // cursor.next() Fraction allocations and hidden cursorEl layout writes completely!
-        const skipHeavyOsmdCursorSync = Boolean(
-            state.isPlaying &&
-            state.continuousScrollMode &&
-            !isMeasureCursor &&
-            !needsNativeCursorRedraw &&
-            state._pinnedPlayheadActive
-        );
-
-        if (!skipHeavyOsmdCursorSync) {
-            const origUpdate = cursor.update;
-            cursor.update = () => { };
-            try {
-                const targetRealValue = typeof step?.realValue === 'number' ? step.realValue : null;
-                const useEnrolled = Boolean(state.repeatsEnabled && state.scoreHasRepeats);
-                const readIterRv = () => (
-                    useEnrolled
-                        ? (cursor.Iterator?.CurrentEnrolledTimestamp?.RealValue ?? cursor.Iterator?.currentTimeStamp?.RealValue ?? 0)
-                        : (cursor.Iterator?.currentTimeStamp?.RealValue ?? 0)
-                );
-                if (targetRealValue !== null && cursor.Iterator) {
-                    if (targetIndex < state.currentStepIndex || cursor.Iterator.EndReached || (state._osmdIteratorDesynced && readIterRv() > targetRealValue + 1e-6)) {
-                        cursor.reset();
-                    }
-                    let guard = 0;
-                    while (
-                        !cursor.Iterator.EndReached &&
-                        readIterRv() < targetRealValue - 1e-6 &&
-                        guard < CONFIG.MAX_CURSOR_STEPS
-                    ) {
-                        const prevRv = readIterRv();
-                        cursor.next();
-                        guard++;
-                        if (
-                            (!useEnrolled && cursor.Iterator.backJumpOccurred) ||
-                            readIterRv() <= prevRv + 1e-9
-                        ) {
-                            break;
-                        }
-                    }
-                } else if (!state._osmdIteratorDesynced && targetIndex > state.currentStepIndex) {
-                    const delta = targetIndex - state.currentStepIndex;
-                    for (let i = 0; i < delta && !cursor.Iterator.EndReached; i++) {
-                        cursor.next();
-                    }
-                } else {
-                    cursor.reset();
-                    for (let i = 0; i < targetIndex && !cursor.Iterator.EndReached; i++) {
-                        cursor.next();
-                    }
-                }
-            } finally {
-                cursor.update = origUpdate;
-            }
-
-            state._osmdIteratorDesynced = false;
-            if (needsNativeCursorRedraw) {
-                cursor.update();
-                state._lastCursorTopY = null;
-            }
-
-            ensureCursorZIndex();
-        } else {
-            state._osmdIteratorDesynced = true;
-        }
-
         state.currentStepIndex = targetIndex;
+        const step = state.cursorSteps[targetIndex];
+        const cursorMode = getCurrentCursorType();
 
-        // Enforce precomputed stabilized step (x, y) only when native cursorEl is visible
-        if (!skipHeavyOsmdCursorSync) {
-            const cursorEl = cursor.cursorElement;
-            if (cursorEl && step) {
-                if (!isMeasureCursor) {
-                    cursorEl.style.left = `${step.x.toFixed(2)}px`;
-                }
-                if (state._lastCursorEl !== cursorEl || state._lastCursorTopY !== step.y) {
-                    cursorEl.style.top = `${step.y.toFixed(2)}px`;
-                    state._lastCursorEl = cursorEl;
-                    state._lastCursorTopY = step.y;
-                }
-            }
+        // Update pure-DOM score cursor immediately when not hidden behind the viewport-pinned line
+        if (!state._pinnedPlayheadActive && step) {
+            renderScoreCursorElement(targetIndex, step.x, cursorMode);
         }
 
         if (state.isPlaying) {
@@ -5000,30 +5164,22 @@
         updateActiveMultiRestSkipVisibility(false);
     }
 
-    function hidePinnedPlayhead(syncNativeCursor = true) {
+    function hidePinnedPlayhead(syncScoreCursor = true) {
         if (dom.pinnedPlayheadClip && !dom.pinnedPlayheadClip.hidden) {
             dom.pinnedPlayheadClip.hidden = true;
         }
         state._pinnedPlayheadActive = false;
         state._lastPinnedTransform = null;
-        const cursorEl = state.osmd?.cursor?.cursorElement;
+        state._pinnedLayoutDirty = true;
+        const cursorEl = getScoreCursorElement();
         if (cursorEl) {
             if (cursorEl.style.visibility === 'hidden') {
                 cursorEl.style.visibility = '';
             }
-            if (syncNativeCursor && state.scoreLoaded && state.cursorSteps.length > 0) {
-                const cursorType = getCurrentCursorType();
-                const isMeasureCursor = cursorType === 3 || cursorType === 4;
+            if (syncScoreCursor && state.scoreLoaded && state.cursorSteps.length > 0) {
                 const t = state.isPlaying ? state.smoothTicks : state.currentTicks;
-                const step = state.cursorSteps[getExactStepIndexAtTicks(t)] || state.cursorSteps[state.currentStepIndex];
-                if (!isMeasureCursor) {
-                    cursorEl.style.left = `${getInterpolatedCursorX(t).toFixed(2)}px`;
-                }
-                if (step) {
-                    cursorEl.style.top = `${step.y.toFixed(2)}px`;
-                    state._lastCursorEl = cursorEl;
-                    state._lastCursorTopY = step.y;
-                }
+                const idx = state.isPlaying ? getExactStepIndexAtTicks(t) : state.currentStepIndex;
+                renderScoreCursorElement(idx, getInterpolatedCursorX(t), getCurrentCursorType());
             }
         }
     }
@@ -5039,15 +5195,15 @@
 
         // Smoothly interpolate playhead X across the score (including across multi-measure rests!) at 60fps+
         const interpX = getInterpolatedCursorX(nowTicks);
-        const cursorEl = state.osmd?.cursor?.cursorElement;
-        const cursorType = getCurrentCursorType();
-        const isMeasureCursor = cursorType === 3 || cursorType === 4;
+        const cursorMode = getCurrentCursorType();
+        const isLineMode = isLineCursorMode(cursorMode);
+        const cursorEl = getScoreCursorElement();
         const canPinPlayhead = Boolean(
             state.continuousScrollMode &&
             state.isPlaying &&
             !keepViewport &&
             !state.isUserPanningScore &&
-            !isMeasureCursor &&
+            isLineMode &&
             dom.pinnedPlayheadClip &&
             dom.pinnedPlayheadLine &&
             dom.scoreWorkspace
@@ -5058,14 +5214,10 @@
                 hidePinnedPlayhead(false);
             }
             if (cursorEl) {
-                if (!isMeasureCursor) {
-                    cursorEl.style.left = `${interpX.toFixed(2)}px`;
+                if (cursorEl.style.visibility === 'hidden') {
+                    cursorEl.style.visibility = '';
                 }
-                if (state._lastCursorEl !== cursorEl || state._lastCursorTopY !== curr.y) {
-                    cursorEl.style.top = `${curr.y.toFixed(2)}px`;
-                    state._lastCursorEl = cursorEl;
-                    state._lastCursorTopY = curr.y;
-                }
+                renderScoreCursorElement(stepIdx, interpX, cursorMode);
             }
             syncCursorAttachedSkipBadgesX(interpX);
         }
@@ -5091,16 +5243,18 @@
                 const trackEl = box.querySelector('.osmd-score-track');
                 const wsRect = dom.scoreWorkspace ? dom.scoreWorkspace.getBoundingClientRect() : null;
                 const boxRect = box.getBoundingClientRect();
-                let cursorW = cursorType === 0 ? 18 : 3;
-                if (cursorEl) {
-                    const styledW = parseFloat(cursorEl.style.width) || cursorEl.width || 0;
-                    if (styledW > 0.5 && styledW < 80) cursorW = styledW;
-                }
+                const innerRect = innerEl ? innerEl.getBoundingClientRect() : null;
+                const padTop = trackEl ? (parseFloat(trackEl.style.paddingTop) || 0) : 0;
+                const innerTopInBox = innerRect
+                    ? ((innerRect.top - boxRect.top - box.clientTop) + box.scrollTop)
+                    : padTop;
+                const lineMetrics = getLineCursorMetrics(cursorMode);
                 camMetrics = {
                     boxEl: box,
                     innerEl,
                     trackEl,
-                    padTop: trackEl ? (parseFloat(trackEl.style.paddingTop) || 0) : 0,
+                    padTop,
+                    innerTopInBox,
                     viewportW: vw,
                     viewportH: vh,
                     maxScrollX: Math.max(0, box.scrollWidth - vw),
@@ -5108,9 +5262,12 @@
                     isMob: isMobileAudioPlatform(),
                     clipLeft: wsRect ? (boxRect.left - wsRect.left + box.clientLeft) : 0,
                     clipTop: wsRect ? (boxRect.top - wsRect.top + box.clientTop) : 0,
-                    cursorW,
+                    cursorW: lineMetrics.width,
+                    cursorXOffset: lineMetrics.xOffset,
+                    cursorClass: lineMetrics.className,
                 };
                 state._cachedBoxScrollTop = box.scrollTop;
+                state._pinnedLayoutDirty = true;
                 if (state.isPlaying) {
                     state._camMetricsCache = camMetrics;
                 }
@@ -5197,16 +5354,20 @@
             if (canPinPlayhead) {
                 const clip = dom.pinnedPlayheadClip;
                 const line = dom.pinnedPlayheadLine;
-                if (!state._pinnedPlayheadActive) {
+                const lineMetrics = getLineCursorMetrics(cursorMode);
+                if (!state._pinnedPlayheadActive || state._pinnedLayoutDirty) {
                     clip.style.left = `${camMetrics.clipLeft.toFixed(1)}px`;
                     clip.style.top = `${camMetrics.clipTop.toFixed(1)}px`;
                     clip.style.width = `${camMetrics.viewportW}px`;
                     clip.style.height = `${camMetrics.viewportH}px`;
-                    line.style.width = `${camMetrics.cursorW.toFixed(1)}px`;
+                    const targetLineClass = `pinned-playhead-line ${lineMetrics.className}`;
+                    if (line.className !== targetLineClass) line.className = targetLineClass;
+                    line.style.width = `${lineMetrics.width.toFixed(1)}px`;
                     line.style.height = `${curr.height.toFixed(1)}px`;
                     clip.hidden = false;
                     if (cursorEl) cursorEl.style.visibility = 'hidden';
                     state._pinnedPlayheadActive = true;
+                    state._pinnedLayoutDirty = false;
                     state._lastPinnedHeight = curr.height;
                 } else if (state._lastPinnedHeight !== curr.height) {
                     line.style.height = `${curr.height.toFixed(1)}px`;
@@ -5214,19 +5375,21 @@
                 }
 
                 const isAnchoredCenter = !state.isCameraGliding && desiredX > 0.5 && desiredX < maxScrollX - 0.5;
-                const screenX = isAnchoredCenter
+                const beatScreenX = isAnchoredCenter
                     ? Math.round(anchorOffset)
                     : ((state.continuousPadX + interpX) - state.cameraScrollX);
+                const drawScreenX = beatScreenX + lineMetrics.xOffset;
                 const scrollTopY = typeof state._cachedBoxScrollTop === 'number' ? state._cachedBoxScrollTop : 0;
-                const screenY = Math.round(camMetrics.padTop + curr.y - scrollTopY);
-                const tfm = `translate3d(${screenX.toFixed(1)}px, ${screenY}px, 0)`;
+                const baseInnerTop = typeof camMetrics.innerTopInBox === 'number' ? camMetrics.innerTopInBox : camMetrics.padTop;
+                const screenY = Math.round(baseInnerTop + curr.y - scrollTopY);
+                const tfm = `translate3d(${drawScreenX.toFixed(1)}px, ${screenY}px, 0)`;
                 if (state._lastPinnedTransform !== tfm) {
                     line.style.transform = tfm;
                     state._lastPinnedTransform = tfm;
                 }
 
                 // Keep cursor-attached skip badges locked cleanly to the rock-still playhead too!
-                syncCursorAttachedSkipBadgesX(targetScroll + screenX - state.continuousPadX);
+                syncCursorAttachedSkipBadgesX(targetScroll + beatScreenX - state.continuousPadX);
             }
         } else {
             // Page View: if a part has Center ('C') selected, keep the active system's centered staff vertically centered
@@ -10856,6 +11019,10 @@
         if (mobSoundSel && dom.soundSelect) {
             mobSoundSel.value = dom.soundSelect.value;
         }
+        const mobCursorSel = document.getElementById('mobCursorSelect');
+        if (mobCursorSel) {
+            mobCursorSel.value = getCurrentCursorType();
+        }
 
         const mobToggleFsBtn = document.getElementById('mobToggleFsBtn');
         const mobToggleFsLabel = document.getElementById('mobToggleFsLabel');
@@ -11419,7 +11586,7 @@
                 pageFormat: 'Endless',
                 cursorsOptions: [
                     {
-                        type: getCurrentCursorType(),
+                        type: 1,
                         color: CONFIG.CURSOR_COLOR,
                         alpha: CONFIG.CURSOR_ALPHA,
                         follow: false,
@@ -14340,9 +14507,13 @@
         const toggleMixerBtn = document.getElementById('togglePartControlsButton');
         if (toggleMixerBtn) {
             toggleMixerBtn.addEventListener('click', () => {
+                state._camMetricsCache = null;
+                state._pinnedLayoutDirty = true;
                 requestAnimationFrame(() => {
                     if (state.scoreLoaded) {
+                        syncCursorBoundsToRenderedSystems();
                         updateVerticalCenteringForHighlight(true, 1 / 60, false);
+                        updateCameraForTicks(state.isPlaying ? state.smoothTicks : state.currentTicks, 0, !state.isPlaying);
                     }
                 });
             });
@@ -14864,12 +15035,15 @@
             syncMobileUI();
             syncMobileHudAutoFade();
 
+            state._camMetricsCache = null;
+            state._pinnedLayoutDirty = true;
             requestAnimationFrame(() => {
                 renderBarTickMarks();
                 updateLoopTrackHighlight();
                 if (state.scoreLoaded && dom.scoreDisplayArea) {
                     if (state.continuousScrollMode) {
                         updateContinuousHorizontalPadding(false);
+                        syncCursorBoundsToRenderedSystems();
                         updateVerticalCenteringForHighlight(true, 1 / 60, false);
                         updateCameraForTicks(state.isPlaying ? state.smoothTicks : state.currentTicks, 0, true);
                     } else {
@@ -15489,30 +15663,25 @@
             });
         }
 
-        // Cursor Type Selector
+        // Cursor Style Selector (4 clean, descriptive styles)
         if (dom.cursorTypeSelect) {
-            if (typeof opensheetmusicdisplay !== 'undefined' && opensheetmusicdisplay.CursorType) {
-                const friendlyNames = {
-                    Standard: 'Highlight Bar',
-                    ThinLeft: 'Thin Line (MuseScore)',
-                    ShortThinTopLeft: 'Short Top Line',
-                    CurrentArea: 'Current Measure',
-                    CurrentAreaLeft: 'Measure Left',
-                };
-                for (const key in opensheetmusicdisplay.CursorType) {
-                    if (Number.isNaN(parseInt(key, 10))) {
-                        const opt = document.createElement('option');
-                        opt.value = String(opensheetmusicdisplay.CursorType[key]);
-                        opt.textContent = friendlyNames[key] || key;
-                        dom.cursorTypeSelect.appendChild(opt);
-                    }
-                }
-                dom.cursorTypeSelect.value = String(opensheetmusicdisplay.CursorType.ThinLeft ?? 1);
+            const currentVal = VALID_CURSOR_MODE_IDS.has(dom.cursorTypeSelect.value)
+                ? dom.cursorTypeSelect.value
+                : 'thin-line';
+            dom.cursorTypeSelect.innerHTML = '';
+            for (const cm of CURSOR_MODES) {
+                const opt = document.createElement('option');
+                opt.value = cm.id;
+                opt.textContent = cm.label;
+                dom.cursorTypeSelect.appendChild(opt);
             }
+            dom.cursorTypeSelect.value = currentVal;
+
             dom.cursorTypeSelect.addEventListener('change', () => {
                 applyCursorStyle();
                 if (state.scoreLoaded && state.cursorSteps.length > 0) {
-                    updateCameraForTicks(state.isPlaying ? state.smoothTicks : state.currentTicks, 0, true);
+                    const liveTicks = state.isPlaying ? state.smoothTicks : state.currentTicks;
+                    updateCameraForTicks(liveTicks, 0, !state.isPlaying);
                 }
             });
         }
@@ -15577,6 +15746,8 @@
         // Responsive Window Resize & Mobile Portrait/Landscape Orientation Reflow
         let resizeTimer = null;
         const scheduleScoreViewportReflow = (delayMs = 130) => {
+            state._camMetricsCache = null;
+            state._pinnedLayoutDirty = true;
             window.clearTimeout(resizeTimer);
             resizeTimer = window.setTimeout(() => {
                 renderBarTickMarks();
@@ -15589,6 +15760,7 @@
                             applyFastVectorZoom(currentEffZoom, targetEffZoom);
                         }
                         updateContinuousHorizontalPadding(false);
+                        syncCursorBoundsToRenderedSystems();
                         renderStaffHighlights();
                         renderStaffStartPartPointers();
                         updateVerticalCenteringForHighlight(true, 1 / 60, false);
@@ -15602,9 +15774,11 @@
                             state._lastPageRenderWidth = newW;
                             reRenderScorePreservingState();
                         } else {
+                            syncCursorBoundsToRenderedSystems();
                             renderStaffHighlights();
                             renderStaffStartPartPointers();
                             updateVerticalCenteringForHighlight(true, 1 / 60, false);
+                            updateCameraForTicks(state.isPlaying ? state.smoothTicks : state.currentTicks, 0, !state.isPlaying);
                         }
                     }
                 }
@@ -16137,6 +16311,13 @@
             mobSoundSel.addEventListener('change', () => {
                 dom.soundSelect.value = mobSoundSel.value;
                 dom.soundSelect.dispatchEvent(new Event('change'));
+            });
+        }
+        const mobCursorSel = document.getElementById('mobCursorSelect');
+        if (mobCursorSel && dom.cursorTypeSelect) {
+            mobCursorSel.addEventListener('change', () => {
+                dom.cursorTypeSelect.value = mobCursorSel.value;
+                dom.cursorTypeSelect.dispatchEvent(new Event('change'));
             });
         }
 
