@@ -195,7 +195,10 @@
         fileInput: document.getElementById('fileInput'),
         folderInput: document.getElementById('folderInput'),
         mobileMultiFileInput: document.getElementById('mobileMultiFileInput'),
+        scoreWorkspace: document.getElementById('scoreWorkspace'),
         scoreDisplayArea: document.getElementById('scoreDisplayArea'),
+        pinnedPlayheadClip: document.getElementById('pinnedPlayheadClip'),
+        pinnedPlayheadLine: document.getElementById('pinnedPlayheadLine'),
         scoreTitleChip: document.getElementById('scoreTitleChip'),
         scoreTitleText: document.getElementById('scoreTitleText'),
 
@@ -4356,6 +4359,7 @@
     function reRenderScorePreservingState() {
         if (!state.osmd || !state.scoreLoaded) return;
 
+        hidePinnedPlayhead(false);
         clearAllNoteHighlights();
         // In Continuous View reset horizontal padding to 0 before render;
         // in Page View apply exact page margins BEFORE osmd.render() so OSMD wraps strictly inside the visible width!
@@ -4892,6 +4896,28 @@
         updateActiveMultiRestSkipVisibility(false);
     }
 
+    function hidePinnedPlayhead(syncNativeCursor = true) {
+        if (dom.pinnedPlayheadClip && !dom.pinnedPlayheadClip.hidden) {
+            dom.pinnedPlayheadClip.hidden = true;
+        }
+        state._pinnedPlayheadActive = false;
+        state._lastPinnedTransform = null;
+        const cursorEl = state.osmd?.cursor?.cursorElement;
+        if (cursorEl) {
+            if (cursorEl.style.visibility === 'hidden') {
+                cursorEl.style.visibility = '';
+            }
+            if (syncNativeCursor && state.scoreLoaded && state.cursorSteps.length > 0) {
+                const cursorType = getCurrentCursorType();
+                const isMeasureCursor = cursorType === 3 || cursorType === 4;
+                if (!isMeasureCursor) {
+                    const t = state.isPlaying ? state.smoothTicks : state.currentTicks;
+                    cursorEl.style.left = `${getInterpolatedCursorX(t).toFixed(2)}px`;
+                }
+            }
+        }
+    }
+
     function updateCameraForTicks(nowTicks, dt, snap = false, keepViewport = false) {
         const box = dom.scoreDisplayArea;
         const steps = state.cursorSteps;
@@ -4906,17 +4932,33 @@
         const cursorEl = state.osmd?.cursor?.cursorElement;
         const cursorType = getCurrentCursorType();
         const isMeasureCursor = cursorType === 3 || cursorType === 4;
-        if (cursorEl) {
-            if (!isMeasureCursor) {
-                cursorEl.style.left = `${interpX.toFixed(2)}px`;
+        const canPinPlayhead = Boolean(
+            state.continuousScrollMode &&
+            state.isPlaying &&
+            !keepViewport &&
+            !state.isUserPanningScore &&
+            !isMeasureCursor &&
+            dom.pinnedPlayheadClip &&
+            dom.pinnedPlayheadLine &&
+            dom.scoreWorkspace
+        );
+
+        if (!canPinPlayhead) {
+            if (state._pinnedPlayheadActive) {
+                hidePinnedPlayhead(false);
             }
-            if (state._lastCursorEl !== cursorEl || state._lastCursorTopY !== curr.y) {
-                cursorEl.style.top = `${curr.y.toFixed(2)}px`;
-                state._lastCursorEl = cursorEl;
-                state._lastCursorTopY = curr.y;
+            if (cursorEl) {
+                if (!isMeasureCursor) {
+                    cursorEl.style.left = `${interpX.toFixed(2)}px`;
+                }
+                if (state._lastCursorEl !== cursorEl || state._lastCursorTopY !== curr.y) {
+                    cursorEl.style.top = `${curr.y.toFixed(2)}px`;
+                    state._lastCursorEl = cursorEl;
+                    state._lastCursorTopY = curr.y;
+                }
             }
+            syncCursorAttachedSkipBadgesX(interpX);
         }
-        syncCursorAttachedSkipBadgesX(interpX);
 
         if (state.continuousScrollMode) {
 
@@ -4930,14 +4972,20 @@
                 return;
             }
 
-            // Cache scroll dimensions during active playback so 120Hz animation frames on mobile never trigger
-            // synchronous DOM reflows after writing cursorEl.style.left!
+            // Cache scroll & playhead clip dimensions during active playback so 120Hz frames never force reflows!
             let camMetrics = (!snap && state.isPlaying) ? state._camMetricsCache : null;
             if (!camMetrics || camMetrics.boxEl !== box) {
                 const vw = box.clientWidth;
                 const vh = box.clientHeight;
                 const innerEl = box.querySelector('.osmd-score-inner');
                 const trackEl = box.querySelector('.osmd-score-track');
+                const wsRect = dom.scoreWorkspace ? dom.scoreWorkspace.getBoundingClientRect() : null;
+                const boxRect = box.getBoundingClientRect();
+                let cursorW = cursorType === 0 ? 18 : 3;
+                if (cursorEl) {
+                    const styledW = parseFloat(cursorEl.style.width) || cursorEl.width || 0;
+                    if (styledW > 0.5 && styledW < 80) cursorW = styledW;
+                }
                 camMetrics = {
                     boxEl: box,
                     innerEl,
@@ -4948,7 +4996,11 @@
                     maxScrollX: Math.max(0, box.scrollWidth - vw),
                     innerScrollW: innerEl ? innerEl.scrollWidth : 0,
                     isMob: isMobileAudioPlatform(),
+                    clipLeft: wsRect ? (boxRect.left - wsRect.left + box.clientLeft) : 0,
+                    clipTop: wsRect ? (boxRect.top - wsRect.top + box.clientTop) : 0,
+                    cursorW,
                 };
+                state._cachedBoxScrollTop = box.scrollTop;
                 if (state.isPlaying) {
                     state._camMetricsCache = camMetrics;
                 }
@@ -5005,6 +5057,7 @@
             if (state.centeredStaffBands && state.centeredStaffBands.length > 0) {
                 if (snap || state.centeredStaffBands.length > 1) {
                     updateVerticalCenteringForHighlight(snap, dt);
+                    state._cachedBoxScrollTop = box.scrollTop;
                 }
             } else {
                 const systemChanged = state.lastContinuousSystemY !== null && Math.abs(curr.y - state.lastContinuousSystemY) > 20;
@@ -5020,10 +5073,47 @@
                             ? Math.max(0, Math.min(maxScrollY, Math.round((sysTop + curr.height * 0.5) - viewportH * 0.5)))
                             : Math.max(0, Math.min(maxScrollY, Math.round(sysTop - 16)));
                         box.scrollTop = desiredY;
+                        state._cachedBoxScrollTop = desiredY;
                     }
                 }
             }
             state.lastContinuousSystemY = curr.y;
+
+            // Update rock-still viewport-pinned playhead overlay (100% immune to scrollLeft/compositor jitter!)
+            if (canPinPlayhead) {
+                const clip = dom.pinnedPlayheadClip;
+                const line = dom.pinnedPlayheadLine;
+                if (!state._pinnedPlayheadActive) {
+                    clip.style.left = `${camMetrics.clipLeft.toFixed(1)}px`;
+                    clip.style.top = `${camMetrics.clipTop.toFixed(1)}px`;
+                    clip.style.width = `${camMetrics.viewportW}px`;
+                    clip.style.height = `${camMetrics.viewportH}px`;
+                    line.style.width = `${camMetrics.cursorW.toFixed(1)}px`;
+                    line.style.height = `${curr.height.toFixed(1)}px`;
+                    clip.hidden = false;
+                    if (cursorEl) cursorEl.style.visibility = 'hidden';
+                    state._pinnedPlayheadActive = true;
+                    state._lastPinnedHeight = curr.height;
+                } else if (state._lastPinnedHeight !== curr.height) {
+                    line.style.height = `${curr.height.toFixed(1)}px`;
+                    state._lastPinnedHeight = curr.height;
+                }
+
+                const isAnchoredCenter = !state.isCameraGliding && desiredX > 0.5 && desiredX < maxScrollX - 0.5;
+                const screenX = isAnchoredCenter
+                    ? Math.round(anchorOffset)
+                    : ((state.continuousPadX + interpX) - state.cameraScrollX);
+                const scrollTopY = typeof state._cachedBoxScrollTop === 'number' ? state._cachedBoxScrollTop : 0;
+                const screenY = Math.round(camMetrics.padTop + curr.y - scrollTopY);
+                const tfm = `translate3d(${screenX.toFixed(1)}px, ${screenY}px, 0)`;
+                if (state._lastPinnedTransform !== tfm) {
+                    line.style.transform = tfm;
+                    state._lastPinnedTransform = tfm;
+                }
+
+                // Keep cursor-attached skip badges integer-locked to the rock-still playhead too!
+                syncCursorAttachedSkipBadgesX(intScroll + screenX - state.continuousPadX);
+            }
         } else {
             // Page View: if a part has Center ('C') selected, keep the active system's centered staff vertically centered
             if (state.centeredStaffBands && state.centeredStaffBands.length > 0) {
@@ -5257,6 +5347,7 @@
         releaseScreenWakeLock();
         const inner = dom.scoreDisplayArea ? dom.scoreDisplayArea.querySelector('.osmd-score-inner') : null;
         if (inner) inner.style.transform = '';
+        hidePinnedPlayhead(true);
         releaseAllInstruments();
         clearAllNoteHighlights();
 
@@ -5413,6 +5504,7 @@
         if (inner) inner.style.transform = '';
 
         state._camMetricsCache = null;
+        hidePinnedPlayhead(true);
         releaseAllInstruments();
         clearAllNoteHighlights();
         if (state.pendingSamplerUpgrade) {
@@ -11135,6 +11227,7 @@
             getToneTransport().stop();
             getToneTransport().ticks = 0;
         }
+        hidePinnedPlayhead(false);
         disposeToneParts();
         disposePartAudioNodes();
         clearAllNoteHighlights();
@@ -14044,6 +14137,7 @@
         state.mobileShowAllParts = false;
         state.mobileFsBannerDismissed = false;
         document.body.classList.remove('has-score-loaded', 'mobile-hud-dimmed');
+        hidePinnedPlayhead(false);
         disposeToneParts();
         disposePartAudioNodes();
         clearAllNoteHighlights();
@@ -14880,6 +14974,9 @@
 
         // Click on Score to Jump Cursor + Two-Finger Pinch-to-Zoom in Mobile/Touch Viewport
         if (dom.scoreDisplayArea) {
+            dom.scoreDisplayArea.addEventListener('scroll', () => {
+                state._cachedBoxScrollTop = dom.scoreDisplayArea.scrollTop;
+            }, { passive: true });
             let pointerDownPos = null;
             let pinchActive = false;
             let pinchStartDist = 0;

@@ -1503,6 +1503,30 @@ body.viewport-fullscreen .viewport-floating-hud {
     background: transparent !important;
 }
 
+/* Rock-still viewport-pinned playhead overlay during Continuous View playback */
+.pinned-playhead-clip {
+    position: absolute;
+    pointer-events: none;
+    overflow: hidden;
+    z-index: 6;
+    border-radius: var(--radius-lg);
+}
+
+.pinned-playhead-clip[hidden] {
+    display: none !important;
+}
+
+.pinned-playhead-line {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 3px;
+    height: 100px;
+    background: rgba(59, 73, 223, 0.45);
+    pointer-events: none;
+    will-change: transform;
+}
+
 /* Active note highlight during playback:
    - Standard part: Blue (var(--accent))
    - Highlighted part ('H'): Bright Fuchsia (var(--mute-color)) */
